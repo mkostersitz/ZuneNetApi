@@ -73,14 +73,28 @@ namespace Zune.DB
             if (entry == null)
                 return null;
 
-            return await GetSingleAsync(m => m.UserName == entry.UserName);
+            // Microsoft/Escargot may return the account name with different casing than
+            // the one the member was created with, so compare case-insensitively.
+            var userNameFilter = Builders<Member>.Filter.Regex(
+                m => m.UserName,
+                new MongoDB.Bson.BsonRegularExpression(
+                    $"^{System.Text.RegularExpressions.Regex.Escape(entry.UserName)}$", "i"));
+            return await _memberCollection.Find(userNameFilter).FirstOrDefaultAsync();
         }
+
+        public static string NormalizeUserName(string userName) => userName.Trim().ToLowerInvariant();
 
         public async Task AddToken(string token, string userName)
         {
             string tokenHash = Helpers.Hash(token);
-            await _authCollection.DeleteManyAsync(e => e.TokenHash == token);
-            await _authCollection.InsertOneAsync(new(tokenHash, userName));
+            string normalizedUserName = NormalizeUserName(userName);
+
+            // TokenHash is the document _id, so upsert instead of insert to avoid a
+            // duplicate-key exception when the same token is issued again.
+            await _authCollection.ReplaceOneAsync(
+                e => e.TokenHash == tokenHash,
+                new(tokenHash, normalizedUserName),
+                new ReplaceOptions { IsUpsert = true });
         }
 
         public Task ClearTokensAsync() => _authCollection.DeleteManyAsync(_ => true);
