@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -11,6 +12,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.XPath;
 using Zune.DB;
+using Zune.Net.Login.Sts;
 
 namespace Zune.Net.Login.Controllers
 {
@@ -44,11 +46,15 @@ namespace Zune.Net.Login.Controllers
 
         private readonly ZuneNetContext _database;
         private readonly ILogger<RstController> _logger;
+        private readonly IConfiguration _config;
+        private readonly LocalTokenService _sts;
 
-        public RstController(ZuneNetContext database, ILogger<RstController> logger)
+        public RstController(ZuneNetContext database, ILogger<RstController> logger, IConfiguration config, LocalTokenService sts)
         {
             _database = database;
             _logger = logger;
+            _config = config;
+            _sts = sts;
         }
 
         [HttpPost, Route("/NotRST.srf")]
@@ -84,8 +90,34 @@ namespace Zune.Net.Login.Controllers
             }
         }
 
-        [HttpPost, Route("/RST2.srf")]
+        [HttpPost, Route("/RST2.srf"), Route("/RST.srf")]
         public async Task RST2()
+        {
+            // Microsoft no longer accepts the legacy IDCRL protocol, so by default this
+            // server is the token service. Set Login__Mode=Proxy to forward to
+            // login.live.com instead (useful only for capturing reference traffic).
+            if (!string.Equals(_config.GetValue("Login:Mode", "Local"), "Proxy", StringComparison.OrdinalIgnoreCase))
+            {
+                using var reader = new StreamReader(Request.Body);
+                string requestXml = await reader.ReadToEndAsync(HttpContext.RequestAborted);
+                var result = await _sts.HandleAsync(requestXml, HttpContext.Connection.RemoteIpAddress?.ToString());
+
+                Response.StatusCode = result.StatusCode;
+                if (result.Body.Length > 0)
+                {
+                    Response.ContentType = Request.ContentType?.StartsWith("text/xml", StringComparison.OrdinalIgnoreCase) == true
+                        ? "text/xml; charset=utf-8"
+                        : "application/soap+xml; charset=utf-8";
+                    await Response.WriteAsync(result.Body, HttpContext.RequestAborted);
+                }
+                return;
+            }
+
+            await ProxyRST2();
+        }
+
+        [NonAction]
+        public async Task ProxyRST2()
         {
             using var response = await ForwardRequest(LOGIN_LIVE_COM);
             if (response == null)

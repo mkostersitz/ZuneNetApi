@@ -365,3 +365,6 @@ FodyWeavers.xsd
 **/Properties/launchSettings.json
 
 **/*.[Ss]ecret.cs
+
+# Private CA and keys from scripts/make-login-live-cert.sh
+traefik/local-certs/

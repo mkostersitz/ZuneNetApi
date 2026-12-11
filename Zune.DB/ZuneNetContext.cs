@@ -13,6 +13,7 @@ namespace Zune.DB
         private readonly IMongoCollection<Member> _memberCollection;
         private readonly IMongoCollection<TokenEntry> _authCollection;
         private readonly IMongoCollection<ImageEntry> _imageCollection;
+        private readonly IMongoCollection<LocalAccount> _accountCollection;
 
         public ZuneNetContext(IOptions<ZuneNetContextSettings> dbSettings) : this(dbSettings.Value)
         {
@@ -32,6 +33,7 @@ namespace Zune.DB
             _memberCollection = mongoDatabase.GetCollection<Member>(dbSettings.MemberCollectionName);
             _authCollection = mongoDatabase.GetCollection<TokenEntry>(dbSettings.AuthCollectionName);
             _imageCollection = mongoDatabase.GetCollection<ImageEntry>(dbSettings.ImageCollectionName);
+            _accountCollection = mongoDatabase.GetCollection<LocalAccount>(dbSettings.AccountCollectionName ?? "LocalAccounts");
         }
 
         public async Task<List<Member>> GetAsync(Expression<Func<Member, bool>> filter = null) =>
@@ -63,7 +65,7 @@ namespace Zune.DB
 
         public async Task<TokenEntry> GetCidByToken(string token)
         {
-            string tokenHash = Helpers.Hash(token);
+            string tokenHash = Helpers.Hash(NormalizeToken(token));
             return await _authCollection.Find(e => e.TokenHash == tokenHash).FirstOrDefaultAsync();
         }
 
@@ -84,9 +86,31 @@ namespace Zune.DB
 
         public static string NormalizeUserName(string userName) => userName.Trim().ToLowerInvariant();
 
+        /// <summary>
+        /// Reduces a Passport token to the part that identifies the session, so that the
+        /// same token matches whether a client sends "t=...&amp;p=...", just "t=...", the
+        /// bare ticket, or the value wrapped in quotes.
+        /// </summary>
+        public static string NormalizeToken(string token)
+        {
+            if (string.IsNullOrEmpty(token))
+                return token;
+
+            token = token.Trim().Trim('"');
+            int tIdx = token.StartsWith("t=") ? 0 : token.IndexOf("&t=", StringComparison.Ordinal) + 1;
+            if (tIdx >= 0 && token.Length > tIdx + 2 && token[tIdx] == 't' && token[tIdx + 1] == '=')
+            {
+                token = token[(tIdx + 2)..];
+                int end = token.IndexOf('&');
+                if (end >= 0)
+                    token = token[..end];
+            }
+            return token;
+        }
+
         public async Task AddToken(string token, string userName)
         {
-            string tokenHash = Helpers.Hash(token);
+            string tokenHash = Helpers.Hash(NormalizeToken(token));
             string normalizedUserName = NormalizeUserName(userName);
 
             // TokenHash is the document _id, so upsert instead of insert to avoid a
@@ -94,6 +118,19 @@ namespace Zune.DB
             await _authCollection.ReplaceOneAsync(
                 e => e.TokenHash == tokenHash,
                 new(tokenHash, normalizedUserName),
+                new ReplaceOptions { IsUpsert = true });
+        }
+
+        public Task<LocalAccount?> GetLocalAccountAsync(string userName)
+        {
+            string normalized = NormalizeUserName(userName);
+            return _accountCollection.Find(a => a.UserName == normalized).FirstOrDefaultAsync()!;
+        }
+
+        public Task UpsertLocalAccountAsync(LocalAccount account)
+        {
+            account.UserName = NormalizeUserName(account.UserName);
+            return _accountCollection.ReplaceOneAsync(a => a.UserName == account.UserName, account,
                 new ReplaceOptions { IsUpsert = true });
         }
 

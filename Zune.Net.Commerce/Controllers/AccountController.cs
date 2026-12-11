@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using System.Threading.Tasks;
 using Zune.DB;
 using Zune.Net.Middleware;
@@ -12,9 +13,11 @@ namespace CommerceZuneNet.Controllers
     public class AccountController : ControllerBase
     {
         private readonly ZuneNetContext _database;
-        public AccountController(ZuneNetContext database)
+        private readonly ILogger<AccountController> _logger;
+        public AccountController(ZuneNetContext database, ILogger<AccountController> logger)
         {
             _database = database;
+            _logger = logger;
         }
 
         [HttpPost]
@@ -27,6 +30,11 @@ namespace CommerceZuneNet.Controllers
             }
             else
             {
+                // Log what the client sent so token format mismatches are easy to spot.
+                string auth = Request.Headers.Authorization.ToString();
+                _logger.LogWarning("SignIn without a known token (Authorization scheme '{Scheme}', {Length} chars)",
+                    auth.Split(' ')[0], auth.Length);
+
                 // TODO: Work out the error response format
                 response = new SignInResponse
                 {

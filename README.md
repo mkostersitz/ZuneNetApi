@@ -1,4 +1,4 @@
-# ZuneNetApi
+﻿# ZuneNetApi
 This repository contains implementations of the now defunct Zune.net web services. Roughly each C# project titled `Zune.Net.*` corresponds with the original service domain, for example: `Zune.Net.Catalog` is an implementation of `catalog.zune.net`.
 
 # Setup
@@ -64,6 +64,18 @@ Using the pre-made Docker containers is recommended if you wish to deploy your o
     - `MONGO_INITDB_ROOT_PASSWORD` with a unique and secure password.
 4. **Configure Let's Encrypt SSL.** In `./traefik/traefik.yml`, set the `letsencrypt` ACME email to your own address.
 5. **Build and run the Docker containers.** On Linux-based systems, it is recommended to use `./scripts/dockerBuild.sh`. Otherwise, each step in that script can be performed manually as appropriate for your system.
+
+## Sign-in (private server)
+Microsoft's `login.live.com` no longer accepts the protocol the Zune software signs in with, so `Zune.Net.Login` now acts as the token service itself, checking accounts stored in MongoDB (set `Login__Mode=Proxy` to go back to forwarding to Microsoft).
+
+The Zune software can't be told to sign in elsewhere: `msidcrl40.dll` reads its endpoints from a Microsoft-signed `ppcrlconfig` file and rejects edited copies. Instead, the Zune PC sends `login.live.com` to your server:
+
+1. **Issue a certificate** on the server: `./scripts/make-login-live-cert.sh`. This creates a private CA that can only vouch for `login.live.com`, plus the certificate Traefik serves for it (in `traefik/local-certs/`, which is git-ignored).
+2. **Restart Traefik and the login service:** `docker compose up -d traefik login`.
+3. **Create an account:** `docker compose exec login dotnet Zune.Net.Login.dll account add you@example.com YourZuneTag` (prompts for the password). `account passwd you@example.com` changes it.
+4. **Set up the Zune PC** from an elevated PowerShell: `./scripts/Set-ZuneLocalSignIn.ps1 -ServerIp <server IP> -CaCertificate zune-signin-ca.crt`. It adds the hosts entry, trusts the CA, removes any `clientconfig.passport.net` redirect and checks that the `ppcrlconfig` files are still validly signed. While it's applied, Microsoft account sign-in on that PC won't work; `-Remove` undoes it.
+
+The login service logs each sign-in request (with the password redacted) and Commerce logs sign-ins with tokens it doesn't recognize, which helps when the client sends something unexpected.
 
 # Unimplemented endpoints
 
