@@ -1,0 +1,93 @@
+# Private-network overrides for ZuneNetApi on HomeServer.
+# Copied next to ZuneNetApi's docker-compose.yml by deploy.sh; Docker Compose merges it automatically.
+#
+# - Only the nginx cache ("cache") is published, on ports 80 (HTTP) and 443 (HTTPS, private zune.net CA) of HomeServer's Tailscale and
+#   home-network addresses. It forwards to Traefik, which routes to the services (zune-cache.conf).
+#   Nothing is exposed to the internet; MongoDB and the per-service ports are not published.
+# - Traefik only routes containers in this project (exposedByDefault: false + traefik.enable=true below),
+#   so it never exposes HomeServer's other containers.
+# - The Microsoft "metaservices" album-info host names are routed to our own MetaServices container,
+#   instead of the community server ZuneModdingHelper would point them at.
+
+x-private: &private
+  ports: !reset []
+  restart: unless-stopped
+
+services:
+  mongodb:
+    ports: !reset []
+    restart: unless-stopped
+
+  traefik:
+    # Upstream pins v3.3, which can't talk to Docker 29's API (minimum API 1.40).
+    image: traefik:v3.6
+    # Not published: the nginx cache below owns port 80 and forwards to Traefik.
+    ports: !reset []
+    volumes: !override
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./local/traefik.yml:/traefik.yml:ro
+    restart: unless-stopped
+
+  cache:
+    image: nginx:1.28-alpine
+    # Tailscale address, plus the home-network address (port 80 there was Synchronet's until it moved to 8080).
+    ports:
+      - "100.85.46.109:80:80"
+      - "192.168.88.46:80:80"
+      - "100.85.46.109:443:443"
+      - "192.168.88.46:443:443"
+    volumes:
+      - ./local/zune-cache.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./local/pki:/etc/nginx/pki:ro
+      - zune-cache:/var/cache/nginx/zune
+    depends_on:
+      - traefik
+    networks:
+      - backend
+    restart: unless-stopped
+
+  catalog:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.catalog.loadbalancer.server.port=8080"]
+  catalog-image:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.catalog-image.loadbalancer.server.port=8080"]
+  commerce:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.commerce.loadbalancer.server.port=8080"]
+  inbox:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.inbox.loadbalancer.server.port=8080"]
+  login:
+    <<: *private
+    # The login image doesn't publish Resources/, so mount our patched sign-in settings file.
+    volumes:
+      - ./local/ppcrlconfig.bin:/app/Resources/ppcrlconfig.bin:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.login.loadbalancer.server.port=8080"
+      # Zune downloads its sign-in settings (ppcrlconfig.bin) from this Microsoft name on startup;
+      # Set-ZunePrivateServer sends it here, and this serves our file instead (deploy.sh patches it).
+      - "traefik.http.routers.login-cfg.rule=Host(`clientconfig.passport.net`)"
+      - "traefik.http.routers.login-cfg.service=login"
+  mix:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.mix.loadbalancer.server.port=8080"]
+  socialapi:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.socialapi.loadbalancer.server.port=8080"]
+  tiles:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.tiles.loadbalancer.server.port=8080"]
+  tuners:
+    <<: *private
+    labels: ["traefik.enable=true", "traefik.http.services.tuners.loadbalancer.server.port=8080"]
+  metaservices:
+    <<: *private
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.metaservices.loadbalancer.server.port=8080"
+      - "traefik.http.routers.metaservices-og.rule=Host(`toc.music.metaservices.microsoft.com`) || Host(`info.music.metaservices.microsoft.com`) || Host(`images.metaservices.microsoft.com`) || Host(`redir.metaservices.microsoft.com`) || Host(`windowsmedia.com`)"
+
+volumes:
+  zune-cache:

@@ -9,7 +9,7 @@ namespace Zune.Net.Helpers
 {
     public static partial class MusicBrainz
     {
-        public static readonly Query _query = new("Zune", "4.8", "https://github.com/ZuneDev/ZuneNetApi");
+        public static readonly Query _query = new("ZuneHomeServer-f3022ab9", "1.0", "https://github.com/ZuneDev/ZuneNetApi");
 
         public static void Initialize(IWebHostEnvironment env)
         {
@@ -23,7 +23,7 @@ namespace Zune.Net.Helpers
                 // might be useful to put this as a shared resource between mix and cog
                 var cachePath = System.IO.Path.Combine(env.ContentRootPath, "bin", "cache");
                 var cacheTime = TimeSpan.FromHours(1);
-                return new HttpClient(new CachedHttpClientHandler(cachePath, cacheTime));
+                return new HttpClient(new CachedHttpClientHandler(cachePath, cacheTime) { InnerHandler = new MusicBrainzRetryHandler() });
             });
         }
 

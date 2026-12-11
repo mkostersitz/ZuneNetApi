@@ -1,0 +1,16 @@
+# Traefik config for the private ZuneNetApi deployment.
+# Replaces upstream traefik/traefik.yml: HTTP only, no Let's Encrypt, no open dashboard,
+# and only containers of this compose project that opt in with traefik.enable=true.
+entryPoints:
+  web:
+    address: ":80"
+
+providers:
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    exposedByDefault: false
+    network: backend
+    constraints: "Label(`com.docker.compose.project`,`zune`)"
+
+log:
+  level: WARN
