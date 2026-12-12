@@ -24,6 +24,7 @@ namespace Zune.Net.Login.Sts
         private readonly string _configVersion;
         private readonly DaReplyProtector.Cipher _daCipher;
         private readonly bool _protectDaReplies;
+        private readonly HashSet<string> _proofServices;
 
         public LocalTokenService(ZuneNetContext database, IConfiguration config, ILogger<LocalTokenService> logger)
         {
@@ -37,6 +38,13 @@ namespace Zune.Net.Login.Sts
             // from the DA session key; the block cipher can be switched for testing.
             _daCipher = DaReplyProtector.ParseCipher(config.GetValue<string>("Login:DaReplyCipher"));
             _protectDaReplies = config.GetValue("Login:ProtectDaReplies", true);
+            // Services whose tokens also carry a session key. Xbox Live's KDC ticket is
+            // used for Kerberos pre-auth, so msidcrl needs its proof key; without one it
+            // reports PPCRL_E_UNABLE_TO_RETRIEVE_SERVICE_TOKEN (0x80048862).
+            _proofServices = new HashSet<string>(
+                (config.GetValue<string>("Login:ProofKeyServices") ?? "kdc.xboxlive.com")
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                StringComparer.OrdinalIgnoreCase);
         }
 
         public record Result(int StatusCode, string Body);
@@ -118,8 +126,11 @@ namespace Zune.Net.Login.Sts
                 bool legacy = string.Equals(rt.Address, RstResponseWriter.LegacyAddress, StringComparison.OrdinalIgnoreCase);
                 string token = legacy ? NewToken(96) : NewCompactTicket();
                 // Like login.live.com: the DA token always carries its session key; service
-                // tokens only under the MBI_KEY policies (e.g. messengerclear.live.com).
-                bool needsProof = legacy || (rt.Policy?.StartsWith("MBI_KEY", StringComparison.OrdinalIgnoreCase) ?? false);
+                // tokens under the MBI_KEY policies (e.g. messengerclear.live.com) and Login:ProofKeyServices.
+                bool needsProof = legacy
+                    || (rt.Policy?.StartsWith("MBI_KEY", StringComparison.OrdinalIgnoreCase) ?? false)
+                    || _proofServices.Contains("*")
+                    || (rt.Address != null && _proofServices.Contains(rt.Address));
                 string? proof = needsProof ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
 
                 await _database.AddToken(token, account.UserName, legacy ? proof : null);
