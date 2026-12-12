@@ -82,7 +82,18 @@ namespace Zune.Net.Login.Sts
                 {
                     account = await _database.GetLocalAccountAsync(entry.UserName);
                     if (entry.SessionKey != null)
+                    {
                         daSessionKey = Convert.FromBase64String(entry.SessionKey);
+                        try
+                        {
+                            foreach (string line in DaRequestVerifier.Diagnose(requestXml, daSessionKey))
+                                _logger.LogInformation("DA signature check: {Line}", line);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "DA signature check failed to run");
+                        }
+                    }
                 }
                 if (account == null)
                 {
