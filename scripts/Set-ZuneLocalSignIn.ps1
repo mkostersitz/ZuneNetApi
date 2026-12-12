@@ -135,8 +135,10 @@ if ($ca.Subject -ne $caSubject) {
     throw "Expected the CA from make-login-live-cert.sh ($caSubject), got '$($ca.Subject)'."
 }
 
-Write-Host "Mapping login.live.com to $ServerIp (and dropping any clientconfig.passport.net entry)..."
-Set-HostsEntries @("$ServerIp login.live.com $marker") @('login.live.com', 'clientconfig.passport.net')
+# live.zune.net: after sign-in Zune's embedded browser opens live.zune.net/.../linkCookie.ashx,
+# which the login service answers locally (HTTPS uses the server's *.zune.net certificate).
+Write-Host "Mapping login.live.com and live.zune.net to $ServerIp (and dropping any clientconfig.passport.net entry)..."
+Set-HostsEntries @("$ServerIp login.live.com $marker", "$ServerIp live.zune.net $marker") @('login.live.com', 'live.zune.net', 'clientconfig.passport.net')
 
 Write-Host 'Trusting the sign-in CA (name-constrained to login.live.com)...'
 Import-Certificate -FilePath $CaCertificate -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
