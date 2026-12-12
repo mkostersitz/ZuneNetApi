@@ -46,14 +46,19 @@ namespace Zune.Net.Login.Sts
                 WriteHeader(w, req, now, lifetime, configVersion, AuthStateSuccess, "0x0", account, remoteIp);
 
                 w.WriteStartElement("S", "Body", req.SoapNamespace);
-                w.WriteStartElement("wst", "RequestSecurityTokenResponseCollection", WST);
-                w.WriteAttributeString("xmlns", "saml", null, "urn:oasis:names:tc:SAML:1.0:assertion");
-                w.WriteAttributeString("xmlns", "wsp", null, WSP);
+                if (req.IsMultiple)
+                {
+                    w.WriteStartElement("wst", "RequestSecurityTokenResponseCollection", WST);
+                    w.WriteAttributeString("xmlns", "saml", null, "urn:oasis:names:tc:SAML:1.0:assertion");
+                    w.WriteAttributeString("xmlns", "wsp", null, WSP);
+                }
 
                 int legacyIndex = 0;
                 foreach (var token in tokens)
                 {
                     w.WriteStartElement("wst", "RequestSecurityTokenResponse", WST);
+                    if (!req.IsMultiple)
+                        w.WriteAttributeString("xmlns", "wsp", null, WSP);
                     w.WriteElementString("wst", "TokenType", WST, token.IsLegacy ? "urn:passport:legacy" : "urn:passport:compact");
 
                     w.WriteStartElement("wsp", "AppliesTo", WSP);
@@ -121,7 +126,8 @@ namespace Zune.Net.Login.Sts
                     w.WriteEndElement(); // RequestSecurityTokenResponse
                 }
 
-                w.WriteEndElement(); // Collection
+                if (req.IsMultiple)
+                    w.WriteEndElement(); // Collection
                 w.WriteEndElement(); // Body
             });
         }

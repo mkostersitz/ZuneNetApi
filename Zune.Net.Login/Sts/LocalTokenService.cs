@@ -108,6 +108,7 @@ namespace Zune.Net.Login.Sts
                 account.UserName, string.Join(", ", requested.ConvertAll(t => $"{t.Address} ({t.Policy})")));
 
             string body = RstResponseWriter.Success(req, account, issued, now, _lifetime, _configVersion, remoteIp ?? string.Empty);
+            _logger.LogInformation("RST2 reply ({Kind}): {Body}", req.IsMultiple ? "collection" : "single", MaskTokens(body));
             return new(200, body);
         }
 
@@ -126,6 +127,12 @@ namespace Zune.Net.Login.Sts
         /// </summary>
         static string NewCompactTicket() =>
             "Ew" + NewToken(144).Replace('+', '!').Replace('/', '*').TrimEnd('=');
+
+        static string MaskTokens(string xml) =>
+            TokenValueRegex().Replace(xml, m => m.Groups[1].Value + "***(" + m.Groups[2].Length + ")" + m.Groups[3].Value);
+
+        [GeneratedRegex("(<(?:\\w+:)?(?:CipherValue|BinarySecurityToken|BinarySecret)[^>]*>)([^<]*)(</)")]
+        private static partial Regex TokenValueRegex();
 
         static string Redact(string xml) =>
             PasswordRegex().Replace(xml, "$1***$2");

@@ -26,6 +26,14 @@ namespace Zune.Net.Login.Sts
 
         public List<RequestedToken> Tokens { get; } = new();
 
+        /// <summary>
+        /// True when the body is a ps:RequestMultipleSecurityTokens (answered with a
+        /// collection); false for a lone wst:RequestSecurityToken, which IDCRL sends when
+        /// it refreshes one service ticket with its DA token and expects a single
+        /// RequestSecurityTokenResponse back.
+        /// </summary>
+        public bool IsMultiple { get; private init; } = true;
+
         public const string SoapNs12 = "http://www.w3.org/2003/05/soap-envelope";
         public const string SoapNs11 = "http://schemas.xmlsoap.org/soap/envelope/";
 
@@ -43,6 +51,8 @@ namespace Zune.Net.Login.Sts
                 UserName = Text(header, ".//*[local-name()='UsernameToken']/*[local-name()='Username']"),
                 Password = Text(header, ".//*[local-name()='UsernameToken']/*[local-name()='Password']"),
                 DaToken = Text(header, ".//*[local-name()='EncryptedData']//*[local-name()='CipherValue']"),
+                IsMultiple = nav.SelectSingleNode("/*[local-name()='Envelope']/*[local-name()='Body']/*[local-name()='RequestMultipleSecurityTokens']") != null
+                    || nav.SelectSingleNode("/*[local-name()='Envelope']/*[local-name()='Body']/*[local-name()='RequestSecurityToken']") == null,
             };
 
             var rsts = nav.Select("/*[local-name()='Envelope']/*[local-name()='Body']//*[local-name()='RequestSecurityToken']");
