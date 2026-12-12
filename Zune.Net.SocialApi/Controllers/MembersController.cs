@@ -41,6 +41,20 @@ namespace Zune.SocialApi.Controllers
             return response;
         }
 
+        // The profile picture: Zune asks for /members/{id or tag}/usertile after sign-in.
+        [Route("{zuneTag}/usertile")]
+        public async Task<IActionResult> UserTile(string zuneTag)
+        {
+            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            if (member == null)
+                return NotFound();
+
+            string tile = string.IsNullOrEmpty(member.UserTile)
+                ? "http://tiles.zune.net/tiles/avatar/default.jpg"
+                : member.UserTile;
+            return Redirect(tile);
+        }
+
         [Route("{zuneTag}/friends")]
         public async Task<ActionResult<Feed<Member>>> Friends(string zuneTag)
         {
