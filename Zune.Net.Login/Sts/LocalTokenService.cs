@@ -22,6 +22,8 @@ namespace Zune.Net.Login.Sts
         private readonly ILogger<LocalTokenService> _logger;
         private readonly TimeSpan _lifetime;
         private readonly string _configVersion;
+        private readonly DaReplyProtector.Cipher _daCipher;
+        private readonly bool _protectDaReplies;
 
         public LocalTokenService(ZuneNetContext database, IConfiguration config, ILogger<LocalTokenService> logger)
         {
@@ -31,6 +33,10 @@ namespace Zune.Net.Login.Sts
             // Same value login.live.com reported (and Escargot still reports); it is older
             // than current client configs, so msidcrl doesn't try to fetch a newer one.
             _configVersion = config.GetValue("Login:ConfigVersion", "16.000.26889.00")!;
+            // Replies to DA-signed requests are encrypted and signed with keys derived
+            // from the DA session key; the block cipher can be switched for testing.
+            _daCipher = DaReplyProtector.ParseCipher(config.GetValue<string>("Login:DaReplyCipher"));
+            _protectDaReplies = config.GetValue("Login:ProtectDaReplies", true);
         }
 
         public record Result(int StatusCode, string Body);
@@ -52,6 +58,7 @@ namespace Zune.Net.Login.Sts
 
             var now = DateTime.UtcNow;
             LocalAccount? account = null;
+            byte[]? daSessionKey = null;
 
             if (req.UserName != null)
             {
@@ -72,7 +79,11 @@ namespace Zune.Net.Login.Sts
                 // Saved session: the client presents the DA token we issued earlier.
                 var entry = await _database.GetCidByToken(req.DaToken);
                 if (entry != null)
+                {
                     account = await _database.GetLocalAccountAsync(entry.UserName);
+                    if (entry.SessionKey != null)
+                        daSessionKey = Convert.FromBase64String(entry.SessionKey);
+                }
                 if (account == null)
                 {
                     _logger.LogWarning("RST2: unknown or expired DA token");
@@ -100,7 +111,7 @@ namespace Zune.Net.Login.Sts
                 bool needsProof = legacy || (rt.Policy?.StartsWith("MBI_KEY", StringComparison.OrdinalIgnoreCase) ?? false);
                 string? proof = needsProof ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
 
-                await _database.AddToken(token, account.UserName);
+                await _database.AddToken(token, account.UserName, legacy ? proof : null);
                 issued.Add(new IssuedToken(rt, i, legacy, token, proof));
             }
 
@@ -109,6 +120,17 @@ namespace Zune.Net.Login.Sts
 
             string body = RstResponseWriter.Success(req, account, issued, now, _lifetime, _configVersion, remoteIp ?? string.Empty);
             _logger.LogInformation("RST2 reply ({Kind}): {Body}", req.IsMultiple ? "collection" : "single", MaskTokens(body));
+
+            if (req.DaToken != null && _protectDaReplies)
+            {
+                if (daSessionKey == null)
+                {
+                    _logger.LogWarning("RST2: DA token has no stored session key (issued before this version?); sign in with the password again");
+                    return Fail(req, now, RstResponseWriter.ErrorBadPassword, "The saved sign-in has expired.");
+                }
+                body = DaReplyProtector.Protect(body, daSessionKey, _daCipher);
+                _logger.LogInformation("RST2: encrypted and signed the reply with keys derived from the DA session key ({Cipher})", _daCipher);
+            }
             return new(200, body);
         }
 

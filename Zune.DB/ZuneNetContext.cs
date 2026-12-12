@@ -108,7 +108,7 @@ namespace Zune.DB
             return token;
         }
 
-        public async Task AddToken(string token, string userName)
+        public async Task AddToken(string token, string userName, string sessionKey = null)
         {
             string tokenHash = Helpers.Hash(NormalizeToken(token));
             string normalizedUserName = NormalizeUserName(userName);
@@ -117,7 +117,7 @@ namespace Zune.DB
             // duplicate-key exception when the same token is issued again.
             await _authCollection.ReplaceOneAsync(
                 e => e.TokenHash == tokenHash,
-                new(tokenHash, normalizedUserName),
+                new(tokenHash, normalizedUserName) { SessionKey = sessionKey },
                 new ReplaceOptions { IsUpsert = true });
         }
 
