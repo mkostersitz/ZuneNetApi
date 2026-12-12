@@ -20,7 +20,7 @@ namespace Zune.Net.Login.Sts
     /// over the timestamp and both encrypted parts.</item>
     /// </list>
     /// The algorithms are the ones msidcrl40.dll names (hmac-sha1, sha1, exc-c14n,
-    /// P_SHA1); the block cipher isn't named there, so it is configurable.
+    /// P_SHA1, 24-byte keys); the block cipher is not named there, so it is configurable.
     /// </summary>
     public static class DaReplyProtector
     {
@@ -34,14 +34,21 @@ namespace Zune.Net.Login.Sts
         const string SAML_ASSERTION_ID = "http://docs.oasis-open.org/wss/2004/XX/oasis-2004XX-wss-saml-token-profile-1.0#SAMLAssertionID";
         const string DK_LABEL = "WS-SecureConversationWS-SecureConversation";
 
-        public enum Cipher { Aes256, Aes128, TripleDes }
+        public enum Cipher { TripleDes, Aes192, Aes256 }
 
         public static Cipher ParseCipher(string? name) => (name ?? string.Empty).ToLowerInvariant() switch
         {
-            "aes128" => Cipher.Aes128,
-            "tripledes" or "3des" => Cipher.TripleDes,
-            _ => Cipher.Aes256,
+            "aes192" => Cipher.Aes192,
+            "aes256" => Cipher.Aes256,
+            _ => Cipher.TripleDes,
         };
+
+        /// <summary>
+        /// msidcrl40 derives 24-byte keys (P_SHA1, doubled label): its own request
+        /// signatures only verify that way. 24 bytes is a 3DES key, which is also the
+        /// cipher of the DA token itself.
+        /// </summary>
+        public const int DerivedKeyLength = 24;
 
         public static string Protect(string plainEnvelope, byte[] sessionKey, Cipher cipher)
         {
@@ -50,76 +57,63 @@ namespace Zune.Net.Login.Sts
             var ns = new XmlNamespaceManager(plain.NameTable);
             ns.AddNamespace("S", plain.DocumentElement!.NamespaceURI);
             ns.AddNamespace("psf", PSF);
-            ns.AddNamespace("wsu", WSU);
 
             var pp = plain.SelectSingleNode("/S:Envelope/S:Header/psf:pp", ns) as XmlElement
                 ?? throw new InvalidOperationException("Reply has no psf:pp");
             var bodyContent = plain.SelectSingleNode("/S:Envelope/S:Body/*", ns) as XmlElement
                 ?? throw new InvalidOperationException("Reply has no body");
             string soapNs = plain.DocumentElement.NamespaceURI;
-
-            int keyLength = cipher switch { Cipher.Aes128 => 16, Cipher.TripleDes => 24, _ => 32 };
-            byte[] encNonce = RandomNumberGenerator.GetBytes(16);
-            byte[] signNonce = RandomNumberGenerator.GetBytes(16);
-            byte[] encKey = PSha1(sessionKey, Concat(Encoding.ASCII.GetBytes(DK_LABEL), encNonce), keyLength);
-            byte[] signKey = PSha1(sessionKey, Concat(Encoding.ASCII.GetBytes(DK_LABEL), signNonce), 32);
-
-            var doc = new XmlDocument { PreserveWhitespace = true };
-            doc.AppendChild(doc.CreateXmlDeclaration("1.0", "utf-8", null));
-            var env = doc.CreateElement("S", "Envelope", soapNs);
-            doc.AppendChild(env);
-            foreach (var (prefix, uri) in new[] { ("wsse", WSSE), ("wsu", WSU), ("wssc", WSSC), ("psf", PSF), ("xenc", XENC), ("ds", DS),
-                ("wst", "http://schemas.xmlsoap.org/ws/2005/02/trust"), ("wsa", "http://www.w3.org/2005/08/addressing") })
-                env.SetAttribute("xmlns:" + prefix, uri);
-
-            var header = doc.CreateElement("S", "Header", soapNs);
-            env.AppendChild(header);
-
-            // Keep the addressing headers from the plain reply.
+            var addressing = new StringBuilder();
             foreach (XmlNode node in plain.SelectNodes("/S:Envelope/S:Header/*[local-name()='Action' or local-name()='To']", ns)!)
-                header.AppendChild(doc.ImportNode(node, true));
+                addressing.Append(node.OuterXml);
 
-            var encryptedPP = doc.CreateElement("psf", "EncryptedPP", PSF);
-            encryptedPP.AppendChild(EncryptedData(doc, "BinaryDAToken1", Standalone(pp), encKey, cipher));
-            header.AppendChild(encryptedPP);
+            int keyLength = cipher == Cipher.Aes256 ? 32 : DerivedKeyLength;
+            byte[] label = Encoding.ASCII.GetBytes(DK_LABEL);
+            byte[] encNonce = RandomNumberGenerator.GetBytes(24);
+            byte[] signNonce = RandomNumberGenerator.GetBytes(24);
+            byte[] encKey = PSha1(sessionKey, Concat(label, encNonce), keyLength);
+            byte[] signKey = PSha1(sessionKey, Concat(label, signNonce), DerivedKeyLength);
 
-            var security = doc.CreateElement("wsse", "Security", WSSE);
-            security.SetAttribute("mustUnderstand", soapNs, "1");
-            header.AppendChild(security);
-            security.AppendChild(DerivedKey(doc, "EncKey", encNonce, keyLength));
-            security.AppendChild(DerivedKey(doc, "SignKey", signNonce, 32));
+            // Every signed element is written in its exclusive-c14n form (namespaces
+            // declared where first used, attributes in order, no empty-element tags),
+            // so its digest is the same whether the verifier canonicalizes the element
+            // or hashes it as written; msidcrl itself hashes its own request elements
+            // as written.
+            string now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+            string expires = DateTime.UtcNow.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+            string timestamp = $"<wsu:Timestamp xmlns:wsu=\"{WSU}\" wsu:Id=\"Timestamp\"><wsu:Created>{now}</wsu:Created><wsu:Expires>{expires}</wsu:Expires></wsu:Timestamp>";
+            string encPP = EncryptedData("BinaryDAToken1", Standalone(pp), encKey, cipher);
+            string encBody = EncryptedData("BinaryDAToken0", Standalone(bodyContent), encKey, cipher);
 
-            DateTime now = DateTime.UtcNow;
-            var ts = doc.CreateElement("wsu", "Timestamp", WSU);
-            ts.SetAttribute("Id", WSU, "Timestamp");
-            AppendText(doc, ts, "wsu", "Created", WSU, now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"));
-            AppendText(doc, ts, "wsu", "Expires", WSU, now.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"));
-            security.AppendChild(ts);
-
-            var body = doc.CreateElement("S", "Body", soapNs);
-            body.AppendChild(EncryptedData(doc, "BinaryDAToken0", Standalone(bodyContent), encKey, cipher));
-            env.AppendChild(body);
-
-            // Sign the timestamp and both encrypted parts with SignKey.
-            var signed = new WsuSignedXml(doc);
-            signed.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
-            foreach (string id in new[] { "Timestamp", "BinaryDAToken1", "BinaryDAToken0" })
+            var signedInfo = new StringBuilder();
+            signedInfo.Append($"<SignedInfo xmlns=\"{DS}\"><CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></CanonicalizationMethod><SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#hmac-sha1\"></SignatureMethod>");
+            foreach (var (id, xml) in new[] { ("Timestamp", timestamp), ("BinaryDAToken1", encPP), ("BinaryDAToken0", encBody) })
             {
-                var reference = new Reference("#" + id) { DigestMethod = SignedXml.XmlDsigSHA1Url };
-                reference.AddTransform(new XmlDsigExcC14NTransform());
-                signed.AddReference(reference);
+                string digest = Convert.ToBase64String(SHA1.HashData(Encoding.UTF8.GetBytes(xml)));
+                signedInfo.Append($"<Reference URI=\"#{id}\"><Transforms><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></Transform></Transforms><DigestMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#sha1\"></DigestMethod><DigestValue>{digest}</DigestValue></Reference>");
             }
-            var keyInfo = new KeyInfo();
-            keyInfo.AddClause(new KeyInfoNode(StrReference(doc, "#SignKey")));
-            signed.KeyInfo = keyInfo;
+            signedInfo.Append("</SignedInfo>");
+            string signatureValue;
             using (var hmac = new HMACSHA1(signKey))
-                signed.ComputeSignature(hmac);
-            security.AppendChild(doc.ImportNode(signed.GetXml(), true));
+                signatureValue = Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(signedInfo.ToString())));
 
-            using var sw = new Utf8StringWriter();
-            using (var xw = XmlWriter.Create(sw, new XmlWriterSettings { Encoding = new UTF8Encoding(false) }))
-                doc.Save(xw);
-            return sw.ToString();
+            string Dkt(string id, byte[] nonce) =>
+                $"<wssc:DerivedKeyToken wsu:Id=\"{id}\"><wsse:RequestedTokenReference><wsse:KeyIdentifier ValueType=\"{SAML_ASSERTION_ID}\"></wsse:KeyIdentifier><wsse:Reference URI=\"\"></wsse:Reference></wsse:RequestedTokenReference><wssc:Nonce>{Convert.ToBase64String(nonce)}</wssc:Nonce></wssc:DerivedKeyToken>";
+
+            var sb = new StringBuilder();
+            sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
+            sb.Append($"<S:Envelope xmlns:S=\"{soapNs}\" xmlns:wsse=\"{WSSE}\" xmlns:wsu=\"{WSU}\" xmlns:wssc=\"{WSSC}\" xmlns:psf=\"{PSF}\" xmlns:wst=\"http://schemas.xmlsoap.org/ws/2005/02/trust\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\">");
+            sb.Append("<S:Header>");
+            sb.Append(addressing);
+            sb.Append("<psf:EncryptedPP>").Append(encPP).Append("</psf:EncryptedPP>");
+            sb.Append($"<wsse:Security S:mustUnderstand=\"1\">");
+            sb.Append(Dkt("EncKey", encNonce)).Append(Dkt("SignKey", signNonce));
+            sb.Append(timestamp);
+            sb.Append($"<Signature xmlns=\"{DS}\">").Append(signedInfo)
+              .Append($"<SignatureValue>{signatureValue}</SignatureValue><KeyInfo><wsse:SecurityTokenReference><wsse:Reference URI=\"#SignKey\"></wsse:Reference></wsse:SecurityTokenReference></KeyInfo></Signature>");
+            sb.Append("</wsse:Security></S:Header>");
+            sb.Append("<S:Body>").Append(encBody).Append("</S:Body></S:Envelope>");
+            return sb.ToString();
         }
 
         /// <summary>P_SHA1 from RFC 2246 / WS-SecureConversation.</summary>
@@ -140,7 +134,7 @@ namespace Zune.Net.Login.Sts
             return output;
         }
 
-        static XmlElement EncryptedData(XmlDocument doc, string id, string plaintext, byte[] key, Cipher cipher)
+        static string EncryptedData(string id, string plaintext, byte[] key, Cipher cipher)
         {
             byte[] data = Encoding.UTF8.GetBytes(plaintext);
             byte[] ivAndCipher;
@@ -159,56 +153,13 @@ namespace Zune.Net.Login.Sts
                 aes.Key = key;
                 aes.GenerateIV();
                 ivAndCipher = Concat(aes.IV, aes.EncryptCbc(data, aes.IV, PaddingMode.PKCS7));
-                algorithm = XENC + (cipher == Cipher.Aes128 ? "aes128-cbc" : "aes256-cbc");
+                algorithm = XENC + (cipher == Cipher.Aes192 ? "aes192-cbc" : "aes256-cbc");
             }
 
-            var ed = doc.CreateElement("xenc", "EncryptedData", XENC);
-            ed.SetAttribute("Id", id);
-            ed.SetAttribute("Type", XENC + "Element");
-            var method = doc.CreateElement("xenc", "EncryptionMethod", XENC);
-            method.SetAttribute("Algorithm", algorithm);
-            ed.AppendChild(method);
-            var keyInfo = doc.CreateElement("ds", "KeyInfo", DS);
-            keyInfo.AppendChild(StrReference(doc, "#EncKey"));
-            ed.AppendChild(keyInfo);
-            var cipherData = doc.CreateElement("xenc", "CipherData", XENC);
-            AppendText(doc, cipherData, "xenc", "CipherValue", XENC, Convert.ToBase64String(ivAndCipher));
-            ed.AppendChild(cipherData);
-            return ed;
-        }
-
-        static XmlElement DerivedKey(XmlDocument doc, string id, byte[] nonce, int length)
-        {
-            var dkt = doc.CreateElement("wssc", "DerivedKeyToken", WSSC);
-            dkt.SetAttribute("Id", WSU, id);
-            dkt.SetAttribute("Algorithm", "http://schemas.xmlsoap.org/ws/2005/02/sc/dk/p_sha1");
-            var rtr = doc.CreateElement("wsse", "RequestedTokenReference", WSSE);
-            var kid = doc.CreateElement("wsse", "KeyIdentifier", WSSE);
-            kid.SetAttribute("ValueType", SAML_ASSERTION_ID);
-            rtr.AppendChild(kid);
-            var reference = doc.CreateElement("wsse", "Reference", WSSE);
-            reference.SetAttribute("URI", string.Empty);
-            rtr.AppendChild(reference);
-            dkt.AppendChild(rtr);
-            AppendText(doc, dkt, "wssc", "Length", WSSC, length.ToString());
-            AppendText(doc, dkt, "wssc", "Nonce", WSSC, Convert.ToBase64String(nonce));
-            return dkt;
-        }
-
-        static XmlElement StrReference(XmlDocument doc, string uri)
-        {
-            var str = doc.CreateElement("wsse", "SecurityTokenReference", WSSE);
-            var reference = doc.CreateElement("wsse", "Reference", WSSE);
-            reference.SetAttribute("URI", uri);
-            str.AppendChild(reference);
-            return str;
-        }
-
-        static void AppendText(XmlDocument doc, XmlElement parent, string prefix, string name, string ns, string text)
-        {
-            var e = doc.CreateElement(prefix, name, ns);
-            e.InnerText = text;
-            parent.AppendChild(e);
+            // Same shape as the DA token: xmlenc as the default namespace.
+            return $"<EncryptedData xmlns=\"{XENC}\" Id=\"{id}\" Type=\"{XENC}Element\"><EncryptionMethod Algorithm=\"{algorithm}\"></EncryptionMethod>"
+                + $"<ds:KeyInfo xmlns:ds=\"{DS}\"><wsse:SecurityTokenReference xmlns:wsse=\"{WSSE}\"><wsse:Reference URI=\"#EncKey\"></wsse:Reference></wsse:SecurityTokenReference></ds:KeyInfo>"
+                + $"<CipherData><CipherValue>{Convert.ToBase64String(ivAndCipher)}</CipherValue></CipherData></EncryptedData>";
         }
 
         /// <summary>
@@ -231,20 +182,6 @@ namespace Zune.Net.Login.Sts
             Buffer.BlockCopy(a, 0, r, 0, a.Length);
             Buffer.BlockCopy(b, 0, r, a.Length, b.Length);
             return r;
-        }
-
-        /// <summary>Lets references find elements by wsu:Id as well as Id.</summary>
-        sealed class WsuSignedXml(XmlDocument doc) : SignedXml(doc)
-        {
-            public override XmlElement? GetIdElement(XmlDocument? document, string idValue)
-            {
-                var found = base.GetIdElement(document, idValue);
-                if (found != null || document == null)
-                    return found;
-                var ns = new XmlNamespaceManager(document.NameTable);
-                ns.AddNamespace("wsu", WSU);
-                return document.SelectSingleNode($"//*[@wsu:Id='{idValue}']", ns) as XmlElement;
-            }
         }
 
         sealed class Utf8StringWriter : StringWriter
