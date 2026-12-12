@@ -100,9 +100,18 @@ namespace Zune.Net.Login.Controllers
                 return;
             }
 
+            if (proxyAll)
+            {
+                // Legacy mode: Zune signs in at Microsoft and we remember its token.
+                await ProxyRST2();
+                return;
+            }
+
+            // Someone else's Microsoft account sign-in: forward it untouched and keep
+            // nothing from the reply.
             _logger.LogInformation("RST2 from {Agent} is not from Zune; passing it through to {Host}",
                 Request.Headers.UserAgent.ToString(), LOGIN_LIVE_COM);
-            await ProxyRST2();
+            using var passthrough = await ForwardRequest(LOGIN_LIVE_COM);
         }
 
         /// <summary>The Zune software's IDCRL HostingApp id, sent in every RST2 request.</summary>
