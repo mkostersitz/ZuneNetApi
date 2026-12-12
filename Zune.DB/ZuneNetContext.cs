@@ -14,6 +14,10 @@ namespace Zune.DB
         private readonly IMongoCollection<TokenEntry> _authCollection;
         private readonly IMongoCollection<ImageEntry> _imageCollection;
         private readonly IMongoCollection<LocalAccount> _accountCollection;
+        private readonly FieldProtector? _protector;
+
+        /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
+        public bool EncryptsSecrets => _protector != null;
 
         public ZuneNetContext(IOptions<ZuneNetContextSettings> dbSettings) : this(dbSettings.Value)
         {
@@ -34,6 +38,7 @@ namespace Zune.DB
             _authCollection = mongoDatabase.GetCollection<TokenEntry>(dbSettings.AuthCollectionName);
             _imageCollection = mongoDatabase.GetCollection<ImageEntry>(dbSettings.ImageCollectionName);
             _accountCollection = mongoDatabase.GetCollection<LocalAccount>(dbSettings.AccountCollectionName ?? "LocalAccounts");
+            _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
         public async Task<List<Member>> GetAsync(Expression<Func<Member, bool>> filter = null) =>
@@ -68,8 +73,17 @@ namespace Zune.DB
         public async Task<TokenEntry> GetCidByToken(string token)
         {
             string tokenHash = Helpers.Hash(NormalizeToken(token));
-            return await _authCollection.Find(e => e.TokenHash == tokenHash).FirstOrDefaultAsync();
+            var entry = await _authCollection.Find(e => e.TokenHash == tokenHash).FirstOrDefaultAsync();
+
+            // Only the login service has the key and reads SessionKey. Elsewhere an
+            // encrypted session key is dropped rather than handed out as if it were base64.
+            if (entry?.SessionKey != null && FieldProtector.IsProtected(entry.SessionKey))
+                entry.SessionKey = _protector?.Unprotect(entry.SessionKey, SessionKeyContext(entry.TokenHash));
+            return entry;
         }
+
+        static string SessionKeyContext(string tokenHash) => "Auth.SessionKey:" + tokenHash;
+        static string AccountContext(string field, string userName) => $"LocalAccounts.{field}:{userName}";
 
         public async Task<Member> GetMemberByToken(string token)
         {
@@ -119,25 +133,99 @@ namespace Zune.DB
             // duplicate-key exception when the same token is issued again.
             await _authCollection.ReplaceOneAsync(
                 e => e.TokenHash == tokenHash,
-                new(tokenHash, normalizedUserName) { SessionKey = sessionKey },
+                new(tokenHash, normalizedUserName)
+                {
+                    SessionKey = _protector != null ? _protector.Protect(sessionKey, SessionKeyContext(tokenHash)) : sessionKey,
+                },
                 new ReplaceOptions { IsUpsert = true });
         }
 
-        public Task<LocalAccount?> GetLocalAccountAsync(string userName)
+        public async Task<LocalAccount?> GetLocalAccountAsync(string userName)
         {
             string normalized = NormalizeUserName(userName);
-            return _accountCollection.Find(a => a.UserName == normalized).FirstOrDefaultAsync()!;
+            var stored = await _accountCollection.Find(a => a.UserName == normalized).FirstOrDefaultAsync();
+            return stored == null ? null : Decrypt(stored);
         }
 
         public Task UpsertLocalAccountAsync(LocalAccount account)
         {
             account.UserName = NormalizeUserName(account.UserName);
-            return _accountCollection.ReplaceOneAsync(a => a.UserName == account.UserName, account,
+            var stored = Encrypt(account);
+            return _accountCollection.ReplaceOneAsync(a => a.UserName == account.UserName, stored,
                 new ReplaceOptions { IsUpsert = true });
         }
 
-        public Task<List<LocalAccount>> ListLocalAccountsAsync() =>
-            _accountCollection.Find(_ => true).SortBy(a => a.UserName).ToListAsync();
+        public async Task<List<LocalAccount>> ListLocalAccountsAsync()
+        {
+            var stored = await _accountCollection.Find(_ => true).SortBy(a => a.UserName).ToListAsync();
+            return stored.ConvertAll(Decrypt);
+        }
+
+        /// <summary>
+        /// Encrypts any sign-in secrets still stored in plaintext (accounts and DA session keys).
+        /// Does nothing without a key.
+        /// </summary>
+        /// <returns>The number of accounts and tokens rewritten.</returns>
+        public async Task<(int Accounts, int Tokens)> EncryptLegacySecretsAsync()
+        {
+            if (_protector == null)
+                return (0, 0);
+
+            int accounts = 0, tokens = 0;
+            foreach (var account in await _accountCollection.Find(_ => true).ToListAsync())
+            {
+                if (FieldProtector.IsProtected(account.PasswordHash) && FieldProtector.IsProtected(account.PasswordSalt))
+                    continue;
+                await UpsertLocalAccountAsync(Decrypt(account));
+                accounts++;
+            }
+
+            var legacyTokens = await _authCollection.Find(e => e.SessionKey != null && !e.SessionKey.StartsWith(FieldProtector.Prefix)).ToListAsync();
+            foreach (var entry in legacyTokens)
+            {
+                entry.SessionKey = _protector.Protect(entry.SessionKey, SessionKeyContext(entry.TokenHash));
+                await _authCollection.ReplaceOneAsync(e => e.TokenHash == entry.TokenHash, entry);
+                tokens++;
+            }
+            return (accounts, tokens);
+        }
+
+        /// <summary>Counts stored sign-in secrets that are encrypted (to catch a missing key).</summary>
+        public async Task<long> CountEncryptedSecretsAsync()
+        {
+            long accounts = await _accountCollection.CountDocumentsAsync(a => a.PasswordHash.StartsWith(FieldProtector.Prefix));
+            long tokens = await _authCollection.CountDocumentsAsync(e => e.SessionKey != null && e.SessionKey.StartsWith(FieldProtector.Prefix));
+            return accounts + tokens;
+        }
+
+        LocalAccount Encrypt(LocalAccount account)
+        {
+            if (_protector == null)
+                return account;
+            return new LocalAccount
+            {
+                UserName = account.UserName,
+                PasswordHash = _protector.Protect(account.PasswordHash, AccountContext(nameof(LocalAccount.PasswordHash), account.UserName))!,
+                PasswordSalt = _protector.Protect(account.PasswordSalt, AccountContext(nameof(LocalAccount.PasswordSalt), account.UserName))!,
+                PasswordIterations = account.PasswordIterations,
+                Cid = account.Cid,
+                Puid = account.Puid,
+            };
+        }
+
+        LocalAccount Decrypt(LocalAccount stored)
+        {
+            bool encrypted = FieldProtector.IsProtected(stored.PasswordHash) || FieldProtector.IsProtected(stored.PasswordSalt);
+            if (!encrypted)
+                return stored;
+            if (_protector == null)
+                throw new ZuneNetConfigurationException(
+                    "Sign-in accounts are encrypted but this service has no key. Set ZuneNetContext__DataKey (ZUNE_DATA_KEY in .env).");
+
+            stored.PasswordHash = _protector.Unprotect(stored.PasswordHash, AccountContext(nameof(LocalAccount.PasswordHash), stored.UserName))!;
+            stored.PasswordSalt = _protector.Unprotect(stored.PasswordSalt, AccountContext(nameof(LocalAccount.PasswordSalt), stored.UserName))!;
+            return stored;
+        }
 
         public Task ClearTokensAsync() => _authCollection.DeleteManyAsync(_ => true);
 

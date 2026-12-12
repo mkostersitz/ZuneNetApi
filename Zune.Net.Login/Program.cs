@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +33,8 @@ public class Program
         builder.Services.AddSingleton<LocalTokenService>();
 
         var app = builder.Build();
+
+        await ProtectSecretsAsync(app);
 
         // `dotnet Zune.Net.Login.dll account ...` manages local sign-in accounts
         // instead of starting the web server.
@@ -87,5 +89,37 @@ public class Program
 
         await app.RunAsync();
         return 0;
+    }
+
+    /// <summary>
+    /// With a data key (ZUNE_DATA_KEY), encrypts any password hashes, salts and DA session
+    /// keys still stored in plaintext. Without one, refuses to start if secrets are already
+    /// encrypted, since every sign-in would fail.
+    /// </summary>
+    static async Task ProtectSecretsAsync(WebApplication app)
+    {
+        var db = app.Services.GetRequiredService<Zune.DB.ZuneNetContext>();
+        var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("DataProtection");
+        try
+        {
+            if (db.EncryptsSecrets)
+            {
+                var (accounts, tokens) = await db.EncryptLegacySecretsAsync();
+                log.LogInformation("Sign-in secrets are encrypted at rest (encrypted {Accounts} legacy account(s) and {Tokens} token(s) now)", accounts, tokens);
+            }
+            else if (await db.CountEncryptedSecretsAsync() > 0)
+            {
+                throw new Zune.DB.ZuneNetConfigurationException(
+                    "Sign-in secrets in MongoDB are encrypted, but no key is configured. Set ZUNE_DATA_KEY in .env to the key they were encrypted with.");
+            }
+            else
+            {
+                log.LogWarning("ZUNE_DATA_KEY is not set: password hashes and session keys are stored unencrypted in MongoDB");
+            }
+        }
+        catch (System.Exception ex) when (ex is MongoDB.Driver.MongoException or System.TimeoutException)
+        {
+            log.LogWarning(ex, "Couldn't check sign-in secret encryption (MongoDB unavailable); continuing");
+        }
     }
 }
