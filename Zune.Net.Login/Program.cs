@@ -39,6 +39,22 @@ public class Program
         if (args.Length > 0 && args[0] == "account")
             return await AccountCommand.RunAsync(app.Services, args[1..]);
 
+        // Sign-in session keys are encrypted in MongoDB when ZuneNetContext__DataKey is set.
+        // Encrypt any stored before it was.
+        {
+            var db = app.Services.GetRequiredService<Zune.DB.ZuneNetContext>();
+            var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+            if (db.EncryptsSecrets)
+            {
+                int migrated = await db.ProtectStoredSessionKeysAsync();
+                log.LogInformation("Session keys are stored encrypted ({Count} existing ones encrypted now)", migrated);
+            }
+            else
+            {
+                log.LogWarning("ZuneNetContext__DataKey is not set: sign-in session keys are stored unencrypted");
+            }
+        }
+
         // Configure the HTTP request pipeline.
 
         // The Zune PC sends all of login.live.com here (hosts entry), so anything that

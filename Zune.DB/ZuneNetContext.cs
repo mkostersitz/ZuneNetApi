@@ -14,6 +14,7 @@ namespace Zune.DB
         private readonly IMongoCollection<TokenEntry> _authCollection;
         private readonly IMongoCollection<ImageEntry> _imageCollection;
         private readonly IMongoCollection<LocalAccount> _accountCollection;
+        private readonly FieldProtector _protector;
 
         public ZuneNetContext(IOptions<ZuneNetContextSettings> dbSettings) : this(dbSettings.Value)
         {
@@ -34,6 +35,7 @@ namespace Zune.DB
             _authCollection = mongoDatabase.GetCollection<TokenEntry>(dbSettings.AuthCollectionName);
             _imageCollection = mongoDatabase.GetCollection<ImageEntry>(dbSettings.ImageCollectionName);
             _accountCollection = mongoDatabase.GetCollection<LocalAccount>(dbSettings.AccountCollectionName ?? "LocalAccounts");
+            _protector = new FieldProtector(dbSettings.DataKey);
         }
 
         public async Task<List<Member>> GetAsync(Expression<Func<Member, bool>> filter = null) =>
@@ -68,8 +70,44 @@ namespace Zune.DB
         public async Task<TokenEntry> GetCidByToken(string token)
         {
             string tokenHash = Helpers.Hash(NormalizeToken(token));
-            return await _authCollection.Find(e => e.TokenHash == tokenHash).FirstOrDefaultAsync();
+            var entry = await _authCollection.Find(e => e.TokenHash == tokenHash).FirstOrDefaultAsync();
+            if (entry?.SessionKey == null)
+                return entry;
+
+            bool legacy = !FieldProtector.IsProtected(entry.SessionKey);
+            entry.SessionKey = _protector.Unprotect(entry.SessionKey, entry.TokenHash);
+            // Encrypt session keys stored before encryption was turned on.
+            if (legacy && _protector.Enabled)
+                await SetStoredSessionKeyAsync(entry.TokenHash, entry.SessionKey);
+            return entry;
         }
+
+        /// <summary>Is <see cref="ZuneNetContextSettings.DataKey"/> set, so secrets are stored encrypted?</summary>
+        public bool EncryptsSecrets => _protector.Enabled;
+
+        /// <summary>Encrypts every session key that is still stored as plaintext.</summary>
+        /// <returns>How many were encrypted.</returns>
+        public async Task<int> ProtectStoredSessionKeysAsync()
+        {
+            if (!_protector.Enabled)
+                return 0;
+            var plain = Builders<TokenEntry>.Filter.And(
+                Builders<TokenEntry>.Filter.Exists(e => e.SessionKey),
+                Builders<TokenEntry>.Filter.Not(Builders<TokenEntry>.Filter.Regex(e => e.SessionKey, new MongoDB.Bson.BsonRegularExpression("^enc1:"))));
+            int count = 0;
+            foreach (var entry in await _authCollection.Find(plain).ToListAsync())
+            {
+                if (entry.SessionKey == null)
+                    continue;
+                await SetStoredSessionKeyAsync(entry.TokenHash, entry.SessionKey);
+                count++;
+            }
+            return count;
+        }
+
+        Task SetStoredSessionKeyAsync(string tokenHash, string sessionKey) =>
+            _authCollection.UpdateOneAsync(e => e.TokenHash == tokenHash,
+                Builders<TokenEntry>.Update.Set(e => e.SessionKey, _protector.Protect(sessionKey, tokenHash)));
 
         public async Task<Member> GetMemberByToken(string token)
         {
@@ -119,7 +157,7 @@ namespace Zune.DB
             // duplicate-key exception when the same token is issued again.
             await _authCollection.ReplaceOneAsync(
                 e => e.TokenHash == tokenHash,
-                new(tokenHash, normalizedUserName) { SessionKey = sessionKey },
+                new(tokenHash, normalizedUserName) { SessionKey = _protector.Protect(sessionKey, tokenHash) },
                 new ReplaceOptions { IsUpsert = true });
         }
 

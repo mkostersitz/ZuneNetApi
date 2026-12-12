@@ -169,6 +169,10 @@ services:
       # Turns on /admin/accounts (add users and reset passwords from the Zune Modding
       # Helper). Leave empty to keep it off. Callers send it as X-Zune-Admin-Key.
       ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
+      # Encrypts sign-in session keys before they are stored in MongoDB (at least 32
+      # characters; generate one with: head -c 32 /dev/urandom | base64). Keep it safe:
+      # without it, saved sign-ins can't be resumed and users simply sign in again.
+      ZuneNetContext__DataKey: ${ZUNE_DATA_KEY:-}
 
   metaservices:
     build:
