@@ -90,6 +90,29 @@ namespace Zune.SocialApi.Controllers
             return feed;
         }
 
+        // comments.zune.net/members/{tag}/comments (profile wall). No comments are stored
+        // yet, so answer with an empty feed instead of a 404.
+        [Route("{zuneTag}/comments")]
+        public async Task<ActionResult<Feed<Member>>> Comments(string zuneTag)
+        {
+            string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
+
+            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            if (member == null)
+                return NotFound();
+
+            return new Feed<Member>
+            {
+                Namespace = Constants.ZUNE_PROFILES_NAMESPACE,
+                Links = { new Link(requestUrl) },
+                Updated = DateTime.UtcNow,
+                Title = member.ZuneTag + "'s Comments",
+                Id = member.Id.ToString(),
+                Entries = new(),
+                Rights = "Copyright (c) Microsoft Corporation.  All rights reserved."
+            };
+        }
+
         [Route("{zuneTag}/badges")]
         public async Task<ActionResult<Feed<Badge>>> Badges(string zuneTag)
         {

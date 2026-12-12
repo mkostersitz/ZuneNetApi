@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Threading.Tasks;
@@ -54,6 +55,26 @@ public class Program
             {
                 var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Passthrough");
                 using var response = await UpstreamProxy.ForwardAsync(context, UpstreamProxy.LOGIN_LIVE_COM, logger);
+                return;
+            }
+            await next();
+        });
+
+        // After sign-in Zune's embedded browser (zunehost) opens
+        // live.zune.net/{locale}/software/linkCookie.ashx?uid=..., which on Microsoft's side
+        // starts a web sign-in. Point live.zune.net here and the step ends locally instead.
+        app.Use(async (context, next) =>
+        {
+            if (string.Equals(context.Request.Host.Host, "live.zune.net", System.StringComparison.OrdinalIgnoreCase))
+            {
+                bool linkCookie = (context.Request.Path.Value ?? string.Empty)
+                    .EndsWith("/software/linkCookie.ashx", System.StringComparison.OrdinalIgnoreCase);
+                context.Response.StatusCode = linkCookie ? 200 : 404;
+                if (linkCookie)
+                {
+                    context.Response.ContentType = "text/html; charset=utf-8";
+                    await context.Response.WriteAsync("<html><body></body></html>");
+                }
                 return;
             }
             await next();

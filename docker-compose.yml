@@ -153,7 +153,7 @@ services:
       - "traefik.http.routers.login-ssl.entrypoints=websecure"
       - "traefik.http.routers.login-ssl.tls.certresolver=letsencrypt"
       
-      - "traefik.http.routers.login-og.rule=Host(`login.zune.net`)"
+      - "traefik.http.routers.login-og.rule=Host(`login.zune.net`) || Host(`live.zune.net`)"
       - "traefik.http.routers.login-ssl-og.rule=Host(`login-ssl.zune.net`)"
       - "traefik.http.routers.login-ssl-og.entrypoints=websecure"
 
@@ -227,12 +227,12 @@ services:
     ports:
       - "8077:8080"
     labels:
-      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`)"
+      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`) || Host(`comments.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.rule=Host(`socialapi-ssl.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.tls.certresolver=letsencrypt"
       - "traefik.http.routers.socialapi-ssl.entrypoints=websecure"
       
-      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`)"
+      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`) || Host(`comments.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.rule=Host(`socialapi-ssl.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.entrypoints=websecure"
     environment:
