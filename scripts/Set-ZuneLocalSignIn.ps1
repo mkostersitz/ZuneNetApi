@@ -18,9 +18,9 @@
       4. Checks every ppcrlconfig*.dll it can find and reports any whose signature
          is broken, restoring an intact backup if one sits next to it.
 
-    WARNING: while this is applied, Microsoft account sign-in on this PC (Store,
-    OneDrive, Outlook and so on) will fail, because login.live.com is your server.
-    Run with -Remove to undo.
+    Only the Zune software's sign-in is answered by your server; every other
+    login.live.com request (Windows, Store, OneDrive, browser sign-in) is passed
+    through to Microsoft by the login service. Run with -Remove to undo.
 
 .PARAMETER ServerIp
     IP address of the server running ZuneNetApi (Traefik on port 443).
