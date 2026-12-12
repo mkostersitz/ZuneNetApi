@@ -20,8 +20,18 @@ namespace Zune.Net.Catalog.Controllers.Podcast
             if (url is not null)
             {
                 // TODO: See https://zunepodcasts.net/
-                await using var podcastStream = await url.GetStreamAsync();
-                return File(podcastStream, "application/rss+xml");
+                // File() disposes the stream once the response is written, so it must not be
+                // disposed here. Dead feeds (e.g. old Microsoft ones) answer 404 after 20 s
+                // instead of hanging Zune for the default 100 s.
+                try
+                {
+                    var podcastStream = await url.WithTimeout(TimeSpan.FromSeconds(20)).GetStreamAsync();
+                    return File(podcastStream, "application/rss+xml");
+                }
+                catch (FlurlHttpException)
+                {
+                    return NotFound();
+                }
             }
             
             var feed = await Listen.SearchPodcasts(query);
