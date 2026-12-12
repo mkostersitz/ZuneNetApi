@@ -83,11 +83,17 @@ namespace Zune.Net.Login.Sts
             string expires = DateTime.UtcNow.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
             string timestamp = $"<wsu:Timestamp xmlns:wsu=\"{WSU}\" wsu:Id=\"Timestamp\"><wsu:Created>{now}</wsu:Created><wsu:Expires>{expires}</wsu:Expires></wsu:Timestamp>";
             string encPP = EncryptedData("BinaryDAToken1", Standalone(pp), encKey, cipher);
-            string encBody = EncryptedData("BinaryDAToken0", Standalone(bodyContent), encKey, cipher);
+            // msidcrl (VSig_Decrypt_GetRSTR) takes the wsu:Id of the Timestamp, of the
+            // EncryptedPP's EncryptedData and of S:Body, and needs a signed Reference to
+            // each; without the Body one it fails "Reference RSTR is missing" (0x80048109).
+            // The body's EncryptedData inherits wsu from S:Body, so the Body text below is
+            // its own exclusive-c14n form.
+            string encBody = EncryptedData("BinaryDAToken0", Standalone(bodyContent), encKey, cipher, declareWsu: false);
+            string body = $"<S:Body xmlns:S=\"{soapNs}\" xmlns:wsu=\"{WSU}\" wsu:Id=\"RSTR\">{encBody}</S:Body>";
 
             var signedInfo = new StringBuilder();
             signedInfo.Append($"<SignedInfo xmlns=\"{DS}\"><CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></CanonicalizationMethod><SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#hmac-sha1\"></SignatureMethod>");
-            foreach (var (id, xml) in new[] { ("Timestamp", timestamp), ("BinaryDAToken1", encPP), ("BinaryDAToken0", encBody) })
+            foreach (var (id, xml) in new[] { ("Timestamp", timestamp), ("BinaryDAToken1", encPP), ("RSTR", body) })
             {
                 string digest = Convert.ToBase64String(SHA1.HashData(Encoding.UTF8.GetBytes(xml)));
                 signedInfo.Append($"<Reference URI=\"#{id}\"><Transforms><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></Transform></Transforms><DigestMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#sha1\"></DigestMethod><DigestValue>{digest}</DigestValue></Reference>");
@@ -112,7 +118,7 @@ namespace Zune.Net.Login.Sts
             sb.Append($"<Signature xmlns=\"{DS}\">").Append(signedInfo)
               .Append($"<SignatureValue>{signatureValue}</SignatureValue><KeyInfo><wsse:SecurityTokenReference><wsse:Reference URI=\"#SignKey\"></wsse:Reference></wsse:SecurityTokenReference></KeyInfo></Signature>");
             sb.Append("</wsse:Security></S:Header>");
-            sb.Append("<S:Body>").Append(encBody).Append("</S:Body></S:Envelope>");
+            sb.Append(body).Append("</S:Envelope>");
             return sb.ToString();
         }
 
@@ -134,7 +140,7 @@ namespace Zune.Net.Login.Sts
             return output;
         }
 
-        static string EncryptedData(string id, string plaintext, byte[] key, Cipher cipher)
+        static string EncryptedData(string id, string plaintext, byte[] key, Cipher cipher, bool declareWsu = true)
         {
             byte[] data = Encoding.UTF8.GetBytes(plaintext);
             byte[] ivAndCipher;
@@ -160,7 +166,8 @@ namespace Zune.Net.Login.Sts
             // signed parts by wsu:Id ("no attribute - wsu:Id ... Reference RSTR is missing",
             // 0x80048109), so carry both. Written in exc-c14n order (namespace declarations,
             // then unqualified attributes, then wsu:Id), as the digest is taken over this text.
-            return $"<EncryptedData xmlns=\"{XENC}\" xmlns:wsu=\"{WSU}\" Id=\"{id}\" Type=\"{XENC}Element\" wsu:Id=\"{id}\"><EncryptionMethod Algorithm=\"{algorithm}\"></EncryptionMethod>"
+            string wsuDecl = declareWsu ? $" xmlns:wsu=\"{WSU}\"" : "";
+            return $"<EncryptedData xmlns=\"{XENC}\"{wsuDecl} Id=\"{id}\" Type=\"{XENC}Element\" wsu:Id=\"{id}\"><EncryptionMethod Algorithm=\"{algorithm}\"></EncryptionMethod>"
                 + $"<ds:KeyInfo xmlns:ds=\"{DS}\"><wsse:SecurityTokenReference xmlns:wsse=\"{WSSE}\"><wsse:Reference URI=\"#EncKey\"></wsse:Reference></wsse:SecurityTokenReference></ds:KeyInfo>"
                 + $"<CipherData><CipherValue>{Convert.ToBase64String(ivAndCipher)}</CipherValue></CipherData></EncryptedData>";
         }
