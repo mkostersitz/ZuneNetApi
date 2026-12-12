@@ -156,8 +156,11 @@ namespace Zune.Net.Login.Sts
                 algorithm = XENC + (cipher == Cipher.Aes192 ? "aes192-cbc" : "aes256-cbc");
             }
 
-            // Same shape as the DA token: xmlenc as the default namespace.
-            return $"<EncryptedData xmlns=\"{XENC}\" Id=\"{id}\" Type=\"{XENC}Element\"><EncryptionMethod Algorithm=\"{algorithm}\"></EncryptionMethod>"
+            // Same shape as the DA token: xmlenc as the default namespace. msidcrl finds
+            // signed parts by wsu:Id ("no attribute - wsu:Id ... Reference RSTR is missing",
+            // 0x80048109), so carry both. Written in exc-c14n order (namespace declarations,
+            // then unqualified attributes, then wsu:Id), as the digest is taken over this text.
+            return $"<EncryptedData xmlns=\"{XENC}\" xmlns:wsu=\"{WSU}\" Id=\"{id}\" Type=\"{XENC}Element\" wsu:Id=\"{id}\"><EncryptionMethod Algorithm=\"{algorithm}\"></EncryptionMethod>"
                 + $"<ds:KeyInfo xmlns:ds=\"{DS}\"><wsse:SecurityTokenReference xmlns:wsse=\"{WSSE}\"><wsse:Reference URI=\"#EncKey\"></wsse:Reference></wsse:SecurityTokenReference></ds:KeyInfo>"
                 + $"<CipherData><CipherValue>{Convert.ToBase64String(ivAndCipher)}</CipherValue></CipherData></EncryptedData>";
         }
