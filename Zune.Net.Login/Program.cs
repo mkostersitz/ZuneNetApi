@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Threading.Tasks;
@@ -16,6 +17,16 @@ public class Program
         // Add services to the container.
 
         builder.Host.ConfigureZuneDB();
+
+        // Pass-through traffic includes browser sign-in pages whose OAuth URLs and
+        // cookies exceed Kestrel's defaults (8 KB request line, 32 KB headers), which
+        // Kestrel would reject with 400 before the request is forwarded.
+        builder.WebHost.ConfigureKestrel(o =>
+        {
+            o.Limits.MaxRequestLineSize = 64 * 1024;
+            o.Limits.MaxRequestHeadersTotalSize = 256 * 1024;
+            o.Limits.MaxRequestBufferSize = 1024 * 1024;
+        });
 
         builder.Services.AddControllers();
         builder.Services.AddSingleton<LocalTokenService>();
