@@ -166,6 +166,9 @@ services:
       - "traefik.http.routers.login-live.tls=true"
     environment:
       << : [*env-aspnet]
+      # Turns on /admin/accounts (add users and reset passwords from the Zune Modding
+      # Helper). Leave empty to keep it off. Callers send it as X-Zune-Admin-Key.
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
 
   metaservices:
     build:

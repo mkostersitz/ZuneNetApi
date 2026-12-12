@@ -18,18 +18,19 @@ namespace Zune.Net.Login.Sts
             "Usage:\n" +
             "  account add <sign-in name> <Zune tag>   create an account (and its Zune member)\n" +
             "  account passwd <sign-in name>           change an account's password\n" +
+            "  account list                            list the accounts\n" +
             "Set ZUNE_PASSWORD to pass the password non-interactively.";
 
         public static async Task<int> RunAsync(IServiceProvider services, string[] args)
         {
-            if (args.Length < 2)
+            if (args.Length < 1 || (args.Length < 2 && args[0] != "list"))
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
             }
 
             var db = services.GetRequiredService<ZuneNetContext>();
-            string userName = ZuneNetContext.NormalizeUserName(args[1]);
+            string userName = args.Length > 1 ? ZuneNetContext.NormalizeUserName(args[1]) : string.Empty;
 
             switch (args[0])
             {
@@ -47,23 +48,38 @@ namespace Zune.Net.Login.Sts
                     }
 
                     string password = ReadPassword();
-                    await db.UpsertLocalAccountAsync(PasswordHasher.CreateAccount(userName, password));
-                    await EnsureMemberAsync(db, userName, args[2]);
+                    if (LocalAccounts.Validate(userName, args[2], password) is { } problem)
+                    {
+                        Console.Error.WriteLine(problem);
+                        return 1;
+                    }
+                    await LocalAccounts.CreateAsync(db, userName, args[2], password);
                     Console.WriteLine($"Created account {userName} with Zune tag {args[2]}.");
                     return 0;
                 }
 
                 case "passwd":
                 {
-                    var account = await db.GetLocalAccountAsync(userName);
-                    if (account == null)
+                    if (await db.GetLocalAccountAsync(userName) == null)
                     {
                         Console.Error.WriteLine($"No account named {userName}.");
                         return 1;
                     }
-                    PasswordHasher.SetPassword(account, ReadPassword());
-                    await db.UpsertLocalAccountAsync(account);
+                    string password = ReadPassword();
+                    if (LocalAccounts.Validate(userName, null, password) is { } problem)
+                    {
+                        Console.Error.WriteLine(problem);
+                        return 1;
+                    }
+                    await LocalAccounts.SetPasswordAsync(db, userName, password);
                     Console.WriteLine($"Password changed for {userName}.");
+                    return 0;
+                }
+
+                case "list":
+                {
+                    foreach (var account in await db.ListLocalAccountsAsync())
+                        Console.WriteLine(account.UserName);
                     return 0;
                 }
 
@@ -71,39 +87,6 @@ namespace Zune.Net.Login.Sts
                     Console.Error.WriteLine(Usage);
                     return 2;
             }
-        }
-
-        static async Task EnsureMemberAsync(ZuneNetContext db, string userName, string zuneTag)
-        {
-            var id = Member.GetGuidFromUserName(userName);
-            if (await db.GetAsync(id) != null)
-                return;
-
-            // Existing members (e.g. ones created for Escargot sign-in) may use other casing.
-            if (await db.GetSingleAsync(m => m.ZuneTag == zuneTag) is { } existing)
-            {
-                existing.UserName = userName;
-                await db.UpdateAsync(existing.Id, existing);
-                return;
-            }
-
-            await db.CreateAsync(new Member
-            {
-                Id = id,
-                UserName = userName,
-                ZuneTag = zuneTag,
-                DisplayName = zuneTag,
-                Xuid = Member.GetXuidFromUserName(userName),
-                Updated = DateTime.UtcNow,
-                Locale = "en-US",
-                AcceptedTermsOfService = true,
-                BillingUnavailable = true,
-                SubscriptionLapsed = true,
-                UserReadID = Guid.NewGuid(),
-                UserWriteID = Guid.NewGuid(),
-                SongCreditRenewalDate = DateTime.UtcNow.AddMonths(1).ToString("O"),
-                TunerRegisterInfo = new Tuner { Id = Guid.NewGuid().ToString() },
-            });
         }
 
         static string ReadPassword()
