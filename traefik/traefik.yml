@@ -17,6 +17,9 @@ providers:
     endpoint: "unix:///var/run/docker.sock"
     exposedByDefault: true
     network: backend
+  file:
+    directory: /dynamic
+    watch: true
 
 certificatesResolvers:
   letsencrypt:

@@ -6,6 +6,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="System.Security.Cryptography.Xml" Version="8.0.1" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\Zune.Net.Shared\Zune.Net.Shared.csproj" />
     </ItemGroup>
 

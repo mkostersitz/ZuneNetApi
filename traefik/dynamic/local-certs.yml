@@ -1,0 +1,7 @@
+# Certificates Traefik serves in addition to the Let's Encrypt ones, picked by SNI.
+# login.live.com is issued by scripts/make-login-live-cert.sh so the Zune software's
+# sign-in (msidcrl40.dll) reaches Zune.Net.Login's local token service.
+tls:
+  certificates:
+    - certFile: /local-certs/login.live.com.chain.crt
+      keyFile: /local-certs/login.live.com.key
