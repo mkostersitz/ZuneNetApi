@@ -25,25 +25,6 @@ namespace Zune.Net.Login.Controllers
         const string USER_HEADER = "X-User";
         const string TOKEN_HEADER = "X-Token";
 
-        // Hop-by-hop headers (RFC 9110 §7.6.1) plus headers that HttpClient/Kestrel
-        // must compute themselves. These must never be forwarded by a proxy.
-        static readonly HashSet<string> s_excludedHeaders = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "Connection", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization",
-            "TE", "Trailer", "Transfer-Encoding", "Upgrade", "Host", "Content-Length",
-            // We decompress upstream responses ourselves so we can parse them,
-            // so the client must not be told the body is compressed.
-            "Accept-Encoding", "Content-Encoding",
-        };
-
-        // One shared client: creating one per request exhausts sockets.
-        static readonly HttpClient s_client = new(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = false,
-            UseCookies = false,
-        });
-
         private readonly ZuneNetContext _database;
         private readonly ILogger<RstController> _logger;
         private readonly IConfiguration _config;
@@ -96,25 +77,42 @@ namespace Zune.Net.Login.Controllers
             // Microsoft no longer accepts the legacy IDCRL protocol, so by default this
             // server is the token service. Set Login__Mode=Proxy to forward to
             // login.live.com instead (useful only for capturing reference traffic).
-            if (!string.Equals(_config.GetValue("Login:Mode", "Local"), "Proxy", StringComparison.OrdinalIgnoreCase))
+            // Only the Zune software's requests are answered locally. Everything else that
+            // reaches login.live.com here (Windows' own Microsoft account sign-in, Office,
+            // Store...) is passed through to Microsoft unchanged.
+            Request.EnableBuffering();
+            string requestXml;
+            using (var reader = new StreamReader(Request.Body, leaveOpen: true))
+                requestXml = await reader.ReadToEndAsync(HttpContext.RequestAborted);
+            Request.Body.Position = 0;
+
+            bool proxyAll = string.Equals(_config.GetValue("Login:Mode", "Local"), "Proxy", StringComparison.OrdinalIgnoreCase);
+            if (!proxyAll && IsZuneRequest(requestXml))
             {
-                using var reader = new StreamReader(Request.Body);
-                string requestXml = await reader.ReadToEndAsync(HttpContext.RequestAborted);
                 var result = await _sts.HandleAsync(requestXml, HttpContext.Connection.RemoteIpAddress?.ToString());
 
                 Response.StatusCode = result.StatusCode;
                 if (result.Body.Length > 0)
                 {
-                    Response.ContentType = Request.ContentType?.StartsWith("text/xml", StringComparison.OrdinalIgnoreCase) == true
-                        ? "text/xml; charset=utf-8"
-                        : "application/soap+xml; charset=utf-8";
+                    Response.ContentType = "text/xml; charset=utf-8";
                     await Response.WriteAsync(result.Body, HttpContext.RequestAborted);
                 }
                 return;
             }
 
+            _logger.LogInformation("RST2 from {Agent} is not from Zune; passing it through to {Host}",
+                Request.Headers.UserAgent.ToString(), LOGIN_LIVE_COM);
             await ProxyRST2();
         }
+
+        /// <summary>The Zune software's IDCRL HostingApp id, sent in every RST2 request.</summary>
+        const string ZUNE_HOSTING_APP = "3650DDED-E884-4C73-8662-CE3A557F1582";
+
+        [NonAction]
+        public bool IsZuneRequest(string requestXml) =>
+            requestXml.Contains(ZUNE_HOSTING_APP, StringComparison.OrdinalIgnoreCase)
+            || Request.Headers.UserAgent.ToString().Contains("Zune.exe", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_config.GetValue<string>("Login:LocalFor"), "All", StringComparison.OrdinalIgnoreCase);
 
         [NonAction]
         public async Task ProxyRST2()
@@ -163,64 +161,8 @@ namespace Zune.Net.Login.Controllers
                 !string.IsNullOrEmpty(token), !string.IsNullOrEmpty(userName));
         }
 
-        /// <summary>
-        /// Forwards the current request to <paramref name="destHost"/> and copies the
-        /// upstream response back to the client. Returns the buffered upstream response,
-        /// or null if the upstream could not be reached (a 502 has then been sent).
-        /// </summary>
         [NonAction]
-        public async Task<HttpResponseMessage?> ForwardRequest(string destHost)
-        {
-            string destUri = $"https://{destHost}{Request.Path}{Request.QueryString}";
-
-            // Buffer the body so the upstream gets a real Content-Length instead of a
-            // chunked request, which login.live.com does not accept for SOAP.
-            using var bodyStream = new MemoryStream();
-            await Request.Body.CopyToAsync(bodyStream, HttpContext.RequestAborted);
-            var content = new ByteArrayContent(bodyStream.ToArray());
-
-            using HttpRequestMessage request = new(new HttpMethod(Request.Method), destUri) { Content = content };
-
-            foreach (var header in Request.Headers)
-            {
-                if (s_excludedHeaders.Contains(header.Key))
-                    continue;
-
-                // Content-Type and other entity headers belong on the content, not the
-                // request; HttpClient silently rejects them on request.Headers.
-                IEnumerable<string> values = header.Value!;
-                if (!request.Headers.TryAddWithoutValidation(header.Key, values))
-                    content.Headers.TryAddWithoutValidation(header.Key, values);
-            }
-
-            HttpResponseMessage response;
-            try
-            {
-                response = await s_client.SendAsync(request, HttpCompletionOption.ResponseContentRead, HttpContext.RequestAborted);
-            }
-            catch (HttpRequestException ex)
-            {
-                _logger.LogError(ex, "Failed to reach {Host}", destHost);
-                Response.StatusCode = StatusCodes.Status502BadGateway;
-                return null;
-            }
-
-            byte[] body = await response.Content.ReadAsByteArrayAsync();
-
-            Response.StatusCode = (int)response.StatusCode;
-            foreach (var header in response.Headers.Concat(response.Content.Headers))
-            {
-                if (s_excludedHeaders.Contains(header.Key) || header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                Response.Headers[header.Key] = header.Value.ToArray();
-            }
-            Response.ContentType = response.Content.Headers.ContentType?.ToString()
-                ?? $"{Atom.Constants.SOAP_XML_MIMETYPE}; charset=utf-8";
-            Response.ContentLength = body.Length;
-            await Response.Body.WriteAsync(body, HttpContext.RequestAborted);
-            await Response.CompleteAsync();
-
-            return response;
-        }
+        public Task<HttpResponseMessage?> ForwardRequest(string destHost) =>
+            UpstreamProxy.ForwardAsync(HttpContext, destHost, _logger);
     }
 }

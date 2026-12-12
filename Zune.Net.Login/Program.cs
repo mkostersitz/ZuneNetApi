@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Threading.Tasks;
 using Zune.Net.Login.Sts;
 using Zune.Net.Middleware;
@@ -27,6 +28,25 @@ public class Program
             return await AccountCommand.RunAsync(app.Services, args[1..]);
 
         // Configure the HTTP request pipeline.
+
+        // The Zune PC sends all of login.live.com here (hosts entry), so anything that
+        // isn't the token service (sign-in pages, Windows account endpoints...) is
+        // passed through to Microsoft. Zune's own RST2 requests are picked out in
+        // RstController.
+        app.Use(async (context, next) =>
+        {
+            string path = context.Request.Path.Value ?? string.Empty;
+            bool isLoginLive = string.Equals(context.Request.Host.Host, UpstreamProxy.LOGIN_LIVE_COM, System.StringComparison.OrdinalIgnoreCase);
+            bool isTokenService = path.Equals("/RST2.srf", System.StringComparison.OrdinalIgnoreCase)
+                || path.Equals("/RST.srf", System.StringComparison.OrdinalIgnoreCase);
+            if (isLoginLive && !isTokenService)
+            {
+                var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Passthrough");
+                using var response = await UpstreamProxy.ForwardAsync(context, UpstreamProxy.LOGIN_LIVE_COM, logger);
+                return;
+            }
+            await next();
+        });
 
         app.UseWlidAuthorization();
 

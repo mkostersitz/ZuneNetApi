@@ -28,9 +28,9 @@ namespace Zune.Net.Login.Sts
             _database = database;
             _logger = logger;
             _lifetime = TimeSpan.FromHours(config.GetValue("Login:TokenLifetimeHours", 24));
-            // Report a config version no newer than the client's cached ppcrlconfig, so
-            // msidcrl does not try to download a "newer" config and then reject it.
-            _configVersion = config.GetValue("Login:ConfigVersion", "1.0.0000.00")!;
+            // Same value login.live.com reported (and Escargot still reports); it is older
+            // than current client configs, so msidcrl doesn't try to fetch a newer one.
+            _configVersion = config.GetValue("Login:ConfigVersion", "16.000.26889.00")!;
         }
 
         public record Result(int StatusCode, string Body);
@@ -90,15 +90,18 @@ namespace Zune.Net.Login.Sts
                 : new List<RequestedToken> { new("RST0", RstResponseWriter.LegacyAddress, null) };
 
             var issued = new List<IssuedToken>(requested.Count);
-            foreach (var rt in requested)
+            for (int i = 0; i < requested.Count; i++)
             {
+                var rt = requested[i];
                 bool legacy = string.Equals(rt.Address, RstResponseWriter.LegacyAddress, StringComparison.OrdinalIgnoreCase);
                 string token = legacy ? NewToken(96) : NewCompactTicket();
-                bool needsProof = legacy || (rt.Policy?.Contains("KEY", StringComparison.OrdinalIgnoreCase) ?? false);
+                // Like login.live.com: the DA token always carries its session key; service
+                // tokens only under the MBI_KEY policies (e.g. messengerclear.live.com).
+                bool needsProof = legacy || (rt.Policy?.StartsWith("MBI_KEY", StringComparison.OrdinalIgnoreCase) ?? false);
                 string? proof = needsProof ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)) : null;
 
                 await _database.AddToken(token, account.UserName);
-                issued.Add(new IssuedToken(rt, legacy, token, proof));
+                issued.Add(new IssuedToken(rt, i, legacy, token, proof));
             }
 
             _logger.LogInformation("RST2: signed in {User}, issued tokens for {Services}",
@@ -110,8 +113,8 @@ namespace Zune.Net.Login.Sts
 
         private Result Fail(RstRequest req, DateTime now, string code, string message)
         {
-            // SOAP 1.2 says faults are sent with HTTP 500.
-            return new(500, RstResponseWriter.Fault(req, now, _configVersion, code, message));
+            // login.live.com answered auth failures with HTTP 200 and the fault in the body.
+            return new(200, RstResponseWriter.Fault(req, now, _configVersion, code, message));
         }
 
         static string NewToken(int bytes) => Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes));

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using Zune.DB.Models;
@@ -9,7 +10,7 @@ using Zune.DB.Models;
 namespace Zune.Net.Login.Sts
 {
     /// <summary>A token issued for one <see cref="RequestedToken"/>.</summary>
-    public record IssuedToken(RequestedToken Request, bool IsLegacy, string Token, string? ProofKey);
+    public record IssuedToken(RequestedToken Request, int Index, bool IsLegacy, string Token, string? ProofKey);
 
     /// <summary>
     /// Writes RST2.srf responses in the shape login.live.com used for IDCRL clients:
@@ -46,10 +47,10 @@ namespace Zune.Net.Login.Sts
 
                 w.WriteStartElement("S", "Body", req.SoapNamespace);
                 w.WriteStartElement("wst", "RequestSecurityTokenResponseCollection", WST);
+                w.WriteAttributeString("xmlns", "saml", null, "urn:oasis:names:tc:SAML:1.0:assertion");
                 w.WriteAttributeString("xmlns", "wsp", null, WSP);
-                w.WriteAttributeString("xmlns", "wsa", null, WSA);
 
-                int compactIndex = 0, legacyIndex = 0;
+                int legacyIndex = 0;
                 foreach (var token in tokens)
                 {
                     w.WriteStartElement("wst", "RequestSecurityTokenResponse", WST);
@@ -61,7 +62,7 @@ namespace Zune.Net.Login.Sts
                     w.WriteEndElement();
                     w.WriteEndElement();
 
-                    w.WriteStartElement("wst", "LifeTime", WST);
+                    w.WriteStartElement("wst", "Lifetime", WST);
                     w.WriteElementString("wsu", "Created", WSU, Iso(now));
                     w.WriteElementString("wsu", "Expires", WSU, Iso(now + lifetime));
                     w.WriteEndElement();
@@ -71,6 +72,7 @@ namespace Zune.Net.Login.Sts
                     if (token.IsLegacy)
                     {
                         refId = "BinaryDAToken" + legacyIndex++;
+                        _ = refId;
                         w.WriteStartElement("EncryptedData", XENC);
                         w.WriteAttributeString("Id", refId);
                         w.WriteAttributeString("Type", "http://www.w3.org/2001/04/xmlenc#Element");
@@ -87,7 +89,7 @@ namespace Zune.Net.Login.Sts
                     }
                     else
                     {
-                        refId = "Compact" + ++compactIndex;
+                        refId = "Compact" + (token.Index + 1);
                         w.WriteStartElement("wsse", "BinarySecurityToken", WSSE);
                         w.WriteAttributeString("Id", refId);
                         w.WriteString($"t={token.Token}&p=");
@@ -95,14 +97,19 @@ namespace Zune.Net.Login.Sts
                     }
                     w.WriteEndElement(); // RequestedSecurityToken
 
-                    w.WriteStartElement("wst", "RequestedTokenReference", WST);
-                    w.WriteStartElement("wsse", "KeyIdentifier", WSSE);
-                    w.WriteAttributeString("ValueType", token.IsLegacy ? "urn:passport" : "urn:passport:compact");
-                    w.WriteEndElement();
-                    w.WriteStartElement("wsse", "Reference", WSSE);
-                    w.WriteAttributeString("URI", "#" + refId);
-                    w.WriteEndElement();
-                    w.WriteEndElement();
+                    // login.live.com (and Escargot, which IDCRL accepts) reference each token
+                    // by the base64 SHA-1 of its value.
+                    string tokenRef = Convert.ToBase64String(SHA1.HashData(Encoding.UTF8.GetBytes(token.Token)));
+                    foreach (string refElement in new[] { "RequestedAttachedReference", "RequestedUnattachedReference" })
+                    {
+                        w.WriteStartElement("wst", refElement, WST);
+                        w.WriteStartElement("wsse", "SecurityTokenReference", WSSE);
+                        w.WriteStartElement("wsse", "Reference", WSSE);
+                        w.WriteAttributeString("URI", tokenRef);
+                        w.WriteEndElement();
+                        w.WriteEndElement();
+                        w.WriteEndElement();
+                    }
 
                     if (token.ProofKey != null)
                     {
@@ -168,14 +175,43 @@ namespace Zune.Net.Login.Sts
         static void WriteHeader(XmlWriter w, RstRequest req, DateTime now, TimeSpan lifetime, string configVersion,
             string authState, string reqStatus, LocalAccount? account, string? remoteIp)
         {
+            bool success = account != null;
             w.WriteStartElement("S", "Header", req.SoapNamespace);
+
+            // Header layout follows login.live.com's RST2 responses as reproduced by
+            // Escargot, whose responses msidcrl40 (IDCRL 5) is known to accept.
+            if (success)
+            {
+                w.WriteStartElement("wsa", "Action", WSA);
+                w.WriteAttributeString("wsu", "Id", WSU, "Action");
+                w.WriteAttributeString("S", "mustUnderstand", req.SoapNamespace, "1");
+                w.WriteString("http://schemas.xmlsoap.org/ws/2005/02/trust/RSTR/Issue");
+                w.WriteEndElement();
+                w.WriteStartElement("wsa", "To", WSA);
+                w.WriteAttributeString("wsu", "Id", WSU, "To");
+                w.WriteAttributeString("S", "mustUnderstand", req.SoapNamespace, "1");
+                w.WriteString("http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous");
+                w.WriteEndElement();
+                w.WriteStartElement("wsse", "Security", WSSE);
+                w.WriteAttributeString("S", "mustUnderstand", req.SoapNamespace, "1");
+                w.WriteStartElement("wsu", "Timestamp", WSU);
+                w.WriteAttributeString("wsu", "Id", WSU, "TS");
+                w.WriteElementString("wsu", "Created", WSU, Iso(now));
+                w.WriteElementString("wsu", "Expires", WSU, Iso(now + TimeSpan.FromMinutes(5)));
+                w.WriteEndElement();
+                w.WriteEndElement();
+            }
 
             w.WriteStartElement("psf", "pp", PSF);
             w.WriteElementString("psf", "serverVersion", PSF, "1");
-            if (account != null)
-                w.WriteElementString("psf", "PUID", PSF, account.Puid);
-            w.WriteElementString("psf", "configVersion", PSF, configVersion);
-            w.WriteElementString("psf", "uiVersion", PSF, "3.100.2179.0");
+            if (success)
+            {
+                w.WriteElementString("psf", "PUID", PSF, account!.Puid);
+                w.WriteElementString("psf", "configVersion", PSF, configVersion);
+                w.WriteElementString("psf", "uiVersion", PSF, "3.100.2179.0");
+                w.WriteElementString("psf", "mobileConfigVersion", PSF, "16.000.26208.0");
+                w.WriteElementString("psf", "appDataVersion", PSF, "1");
+            }
             w.WriteElementString("psf", "authstate", PSF, authState);
             w.WriteElementString("psf", "reqstatus", PSF, reqStatus);
             w.WriteStartElement("psf", "serverInfo", PSF);
@@ -183,12 +219,32 @@ namespace Zune.Net.Login.Sts
             w.WriteAttributeString("RollingUpgradeState", "ExclusiveNew");
             w.WriteAttributeString("LocVersion", "0");
             w.WriteAttributeString("ServerTime", Iso(now));
-            w.WriteString("ZUNELOGIN1 2026.12.11.00.00.00");
+            if (!success)
+                w.WriteAttributeString("BuildVersion", "16.0.28426.6");
+            w.WriteString("ZUNEPPLOGN1A01 2017.09.28.12.44.07");
             w.WriteEndElement();
             w.WriteElementString("psf", "cookies", PSF, string.Empty);
 
-            if (account != null)
+            if (success)
             {
+                string cid = account!.Cid.ToLowerInvariant();
+
+                w.WriteStartElement("psf", "browserCookies", PSF);
+                foreach (string domain in new[] { "msn.com", "live.com" })
+                {
+                    w.WriteStartElement("psf", "browserCookie", PSF);
+                    w.WriteAttributeString("Name", "MH");
+                    w.WriteAttributeString("URL", $"http://www.{domain}");
+                    w.WriteString($"MSFT; path=/; domain=.{domain}; expires=Wed, 30-Dec-2037 16:00:00 GMT");
+                    w.WriteEndElement();
+                    w.WriteStartElement("psf", "browserCookie", PSF);
+                    w.WriteAttributeString("Name", "MHW");
+                    w.WriteAttributeString("URL", $"http://www.{domain}");
+                    w.WriteString($"; path=/; domain=.{domain}; expires=Thu, 30-Oct-1980 16:00:00 GMT");
+                    w.WriteEndElement();
+                }
+                w.WriteEndElement();
+
                 w.WriteStartElement("psf", "credProperties", PSF);
                 void Prop(string name, string value)
                 {
@@ -200,30 +256,35 @@ namespace Zune.Net.Login.Sts
                 Prop("MainBrandID", "MSFT");
                 Prop("BrandIDList", string.Empty);
                 Prop("IsWinLiveUser", "true");
-                Prop("CID", account.Cid);
+                Prop("CID", cid);
                 Prop("AuthMembername", account.UserName);
                 Prop("Country", "US");
                 Prop("Language", "1033");
-                Prop("FirstName", string.Empty);
-                Prop("LastName", string.Empty);
+                Prop("FirstName", "Zune");
+                Prop("LastName", "User");
                 Prop("ChildFlags", "00000001");
                 Prop("Flags", "40100643");
                 Prop("FlagsV2", "00000000");
                 Prop("IP", remoteIp ?? string.Empty);
                 Prop("AssociatedForStrongAuth", "0");
                 w.WriteEndElement();
+
+                w.WriteStartElement("psf", "extProperties", PSF);
+                void Ext(string name, string value)
+                {
+                    w.WriteStartElement("psf", "extProperty", PSF);
+                    w.WriteAttributeString("Name", name);
+                    w.WriteString(value);
+                    w.WriteEndElement();
+                }
+                Ext("LastUsedCredType", "1");
+                Ext("WebCredType", "1");
+                Ext("CID", cid);
+                w.WriteEndElement();
             }
 
             w.WriteElementString("psf", "response", PSF, string.Empty);
             w.WriteEndElement(); // pp
-
-            w.WriteStartElement("wsse", "Security", WSSE);
-            w.WriteStartElement("wsu", "Timestamp", WSU);
-            w.WriteAttributeString("wsu", "Id", WSU, "TS");
-            w.WriteElementString("wsu", "Created", WSU, Iso(now));
-            w.WriteElementString("wsu", "Expires", WSU, Iso(now + lifetime));
-            w.WriteEndElement();
-            w.WriteEndElement();
 
             w.WriteEndElement(); // Header
         }
@@ -241,6 +302,7 @@ namespace Zune.Net.Login.Sts
                 w.WriteAttributeString("xmlns", "wsu", null, WSU);
                 w.WriteAttributeString("xmlns", "wst", null, WST);
                 w.WriteAttributeString("xmlns", "psf", null, PSF);
+                w.WriteAttributeString("xmlns", "wsa", null, WSA);
                 body(w);
                 w.WriteEndElement();
                 w.WriteEndDocument();
