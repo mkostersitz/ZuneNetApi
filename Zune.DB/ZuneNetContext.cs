@@ -136,6 +136,9 @@ namespace Zune.DB
                 new ReplaceOptions { IsUpsert = true });
         }
 
+        public Task<List<LocalAccount>> ListLocalAccountsAsync() =>
+            _accountCollection.Find(_ => true).SortBy(a => a.UserName).ToListAsync();
+
         public Task ClearTokensAsync() => _authCollection.DeleteManyAsync(_ => true);
 
         public Task<ImageEntry> GetImageEntryAsync(Guid id) =>
