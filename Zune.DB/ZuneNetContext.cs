@@ -47,8 +47,10 @@ namespace Zune.DB
 
         public Task<Member?> GetByIdOrZuneTag(string value)
         {
+            // The client addresses members by their UserReadID (from the commerce sign-in
+            // response) as well as by database id or Zune tag.
             return Guid.TryParse(value, out var id)
-                ? GetAsync(id)
+                ? GetSingleAsync(m => m.Id == id || m.UserReadID == id)
                 : GetSingleAsync(m => m.ZuneTag == value);
         }
 
