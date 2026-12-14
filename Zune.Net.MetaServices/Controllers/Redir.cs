@@ -13,7 +13,7 @@ namespace Zune.Net.MetaServices.Controllers
     [Route("/redir/")]
     public class Redir : ControllerBase
     {
-        [HttpGet, Route("ZuneFAI"), Route("ZuneFAI/")]
+        [HttpGet, Route("ZuneFAI")]  // also matches ZuneFAI/ (routing ignores the trailing slash)
         public IActionResult ZuneFai([FromQuery] string? apiVersion)
         {
             string query = string.IsNullOrEmpty(apiVersion)
