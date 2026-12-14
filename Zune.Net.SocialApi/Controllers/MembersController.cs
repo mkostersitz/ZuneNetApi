@@ -48,30 +48,97 @@ namespace Zune.SocialApi.Controllers
             return response;
         }
 
-        // The profile picture: Zune asks for /members/{id or tag}/usertile after sign-in.
+        // The profile picture and background: Zune asks for /members/{id or tag}/usertile
+        // after sign-in. A picture the member set in Zune is served from the database;
+        // otherwise the stored URL or the default tile.
         [HttpGet("{zuneTag}/usertile")]
-        public async Task<IActionResult> UserTile(string zuneTag)
+        [HttpGet("{zuneTag}/background")]
+        public async Task<IActionResult> ProfileImage(string zuneTag)
         {
-            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            var member = await _database.GetByIdOrZuneTag(zuneTag) ?? await _database.GetByZuneTagIgnoreCase(zuneTag);
             if (member == null)
                 return NotFound();
 
-            string tile = string.IsNullOrEmpty(member.UserTile)
-                ? "http://tiles.zune.net/tiles/avatar/default.jpg"
-                : member.UserTile;
-            return Redirect(tile);
+            string kind = ImageKind();
+            var image = await _database.GetProfileImageAsync(member.Id, kind);
+            if (image?.Data != null)
+            {
+                Response.Headers.CacheControl = "no-cache";
+                return File(image.Data, image.ContentType ?? "image/jpeg");
+            }
+            if (!string.IsNullOrEmpty(image?.ResourceId))
+                return Redirect($"http://image.catalog.zune.net/v3.2/en-US/image/{Uri.EscapeDataString(image.ResourceId)}?width=480&height=480");
+
+            string stored = kind == "usertile" ? member.UserTile : member.Background;
+            if (!string.IsNullOrEmpty(stored) && !stored.Contains("socialapi.zune.net", StringComparison.OrdinalIgnoreCase))
+                return Redirect(stored);
+            return Redirect("http://tiles.zune.net/tiles/avatar/default.jpg");
         }
 
-        // The profile background. None is stored yet, so send the default tile.
-        [HttpGet("{zuneTag}/background")]
-        public async Task<IActionResult> Background(string zuneTag)
+        // Setting the picture or background: the client PUTs the image (e.g. image/png) to
+        // its own /members/{id}/usertile or /background, or sends a catalog image id.
+        [HttpPut("{zuneTag}/usertile")]
+        [HttpPost("{zuneTag}/usertile")]
+        [HttpPut("{zuneTag}/background")]
+        [HttpPost("{zuneTag}/background")]
+        [RequestSizeLimit(10_000_000)]
+        public async Task<IActionResult> SetProfileImage(string zuneTag)
         {
-            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            var member = await GetAuthedMemberFor(zuneTag);
             if (member == null)
-                return NotFound();
-            return Redirect(string.IsNullOrEmpty(member.Background)
-                ? "http://tiles.zune.net/tiles/avatar/default.jpg"
-                : member.Background);
+                return Unauthorized();
+
+            string kind = ImageKind();
+            byte[] data;
+            using (var ms = new MemoryStream())
+            {
+                await Request.Body.CopyToAsync(ms);
+                data = ms.ToArray();
+            }
+            if (data.Length == 0)
+                return BadRequest();
+
+            var image = new DB.Models.ProfileImage
+            {
+                Key = DB.Models.ProfileImage.MakeKey(member.Id, kind),
+                MemberId = member.Id,
+                Kind = kind,
+                Updated = DateTime.UtcNow,
+            };
+
+            string contentType = Request.ContentType ?? string.Empty;
+            string asText = data.Length < 200 ? Encoding.UTF8.GetString(data).Trim() : null;
+            if (asText != null && (contentType.StartsWith("text/") || contentType.Contains("form")) )
+            {
+                // A catalog image picked in Zune: the body is its resource id.
+                if (asText.Contains('='))
+                    asText = Uri.UnescapeDataString(asText[(asText.IndexOf('=') + 1)..]);
+                image.ResourceId = asText;
+            }
+            else
+            {
+                image.Data = data;
+                image.ContentType = contentType.StartsWith("image/") ? contentType : SniffImageType(data);
+            }
+
+            await _database.SetProfileImageAsync(image);
+            // Drop any old external URL so the profile links to the new picture.
+            await _database.SetProfileFieldAsync(member.Id,
+                kind == "usertile" ? nameof(DB.Models.Member.UserTile) : nameof(DB.Models.Member.Background), null);
+            _logger.LogInformation("Profile: {Kind} updated ({Bytes} bytes, {Type})", kind, data.Length, image.ContentType ?? "resource");
+            return Ok();
+        }
+
+        private string ImageKind() =>
+            Request.Path.Value.TrimEnd('/').EndsWith("background", StringComparison.OrdinalIgnoreCase) ? "background" : "usertile";
+
+        private static string SniffImageType(byte[] d)
+        {
+            if (d.Length > 3 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return "image/png";
+            if (d.Length > 2 && d[0] == 0xFF && d[1] == 0xD8) return "image/jpeg";
+            if (d.Length > 2 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F') return "image/gif";
+            if (d.Length > 1 && d[0] == 'B' && d[1] == 'M') return "image/bmp";
+            return "application/octet-stream";
         }
 
         // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks. Play
