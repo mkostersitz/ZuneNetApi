@@ -86,6 +86,8 @@ namespace Zune.DB.Models
         public string UserTile { get; set; }
         public string Background { get; set; }
 
+        public ContactDetails Contact { get; set; }
+
 
         public void SetFromSignInResponse(SignInResponse sir)
         {
