@@ -433,7 +433,7 @@ namespace CommerceZuneNet.Controllers
                             continue;
                         var purchase = FromTrack(t, trackId, offerId, transactionId, now);
                         purchase.AlbumId = mediaId;
-                        purchase.AlbumTitle = album.Title;
+                        purchase.AlbumTitle = album.Title?.Value;
                         if (purchase.ArtistId == Guid.Empty && album.PrimaryArtist != null)
                         {
                             purchase.ArtistId = album.PrimaryArtist.Id;
@@ -479,7 +479,7 @@ namespace CommerceZuneNet.Controllers
             TransactionId = transactionId,
             OfferId = offerId,
             TrackId = trackId,
-            Title = track?.Title,
+            Title = track?.Title?.Value,
             TrackNumber = track?.TrackNumber ?? 0,
             Length = track != null ? (TimeSpan)track.Duration : TimeSpan.Zero,
             ArtistId = track?.PrimaryArtist?.Id ?? Guid.Empty,
