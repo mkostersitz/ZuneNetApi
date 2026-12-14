@@ -244,9 +244,16 @@ namespace Zune.Net.Inbox.Controllers
             string body;
             using (var reader = new StreamReader(Request.Body, Encoding.UTF8))
                 body = (await reader.ReadToEndAsync()).Trim();
-            string action = body.ToUpperInvariant();
-            if (action.Contains('='))
-                action = action[(action.IndexOf('=') + 1)..];
+            // The body's exact shape isn't confirmed (bare word, form field or XML), so look
+            // for the keyword anywhere in it.
+            string upper = body.ToUpperInvariant();
+            string action = upper.Contains("REJECT") ? "REJECT"
+                : upper.Contains("ACCEPT") ? "ACCEPT"
+                : upper.Contains("DELETE") ? "DELETE"
+                : upper.Contains("READ") || upper.Length == 0 ? "READ"
+                : upper;
+            _logger.LogInformation("Inbox: {Method} body ({ContentType}): {Body}", Request.Method, Request.ContentType,
+                body.Length > 200 ? body[..200] : body);
 
             switch (action)
             {
@@ -256,6 +263,7 @@ namespace Zune.Net.Inbox.Controllers
                     await _database.DeleteMessageAsync(msg.Id);
                     break;
                 case "REJECT":
+                case "DELETE":
                     await _database.DeleteMessageAsync(msg.Id);
                     break;
                 case "READ":
