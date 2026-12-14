@@ -81,11 +81,17 @@ namespace CommerceZuneNet.Controllers
         // The key lives only in memory: card numbers are never kept, so nothing needs it later.
         static readonly RSA s_cardKey = RSA.Create(2048);
 
+        // The client skips the first 44 characters of PublicKey before decoding the blob
+        // (seen by tracing its CryptImportKey call), and echoes a 32-character key id plus
+        // "540004000000" at the start of the encrypted card number. Send the same layout.
+        const string KeyPrefix = "5A554E45534552564552434152443031" + "540004000000"; // 32-char id + marker
+
+
         [HttpPost]
         public IActionResult GetKey()
         {
             return Xml(new XElement(Ns + "GetKeyResponse",
-                new XElement(Ns + "PublicKey", Convert.ToHexString(PublicKeyBlob(s_cardKey)))));
+                new XElement(Ns + "PublicKey", KeyPrefix + Convert.ToHexString(PublicKeyBlob(s_cardKey)))));
         }
 
         // Adding a card: keep only what Account > Billing shows (type, holder, last four
