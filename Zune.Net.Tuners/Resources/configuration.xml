@@ -43,6 +43,7 @@
             <status>enabled</status>
         </movieTrailers>
         <social>
+            <status>enabled</status>
             <culture>en-US</culture>
         </social>
         <musicVideos>
@@ -66,9 +67,6 @@
         <quickMixZmp>
             <status>enabled</status>
         </quickMixZmp>
-        <social>
-            <status>enabled</status>
-        </social>
         <socialMarketplace>
             <status>enabled</status>
         </socialMarketplace>
