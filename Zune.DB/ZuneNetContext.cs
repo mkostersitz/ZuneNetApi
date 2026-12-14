@@ -17,6 +17,7 @@ namespace Zune.DB
         private readonly IMongoCollection<InboxMessage> _messageCollection;
         private readonly IMongoCollection<ProfileComment> _commentCollection;
         private readonly IMongoCollection<ProfileImage> _profileImageCollection;
+        private readonly IMongoCollection<PlayRecord> _playCollection;
         private readonly FieldProtector? _protector;
 
         /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
@@ -44,6 +45,7 @@ namespace Zune.DB
             _messageCollection = mongoDatabase.GetCollection<InboxMessage>(dbSettings.MessageCollectionName ?? "Messages");
             _commentCollection = mongoDatabase.GetCollection<ProfileComment>(dbSettings.CommentCollectionName ?? "Comments");
             _profileImageCollection = mongoDatabase.GetCollection<ProfileImage>("ProfileImages");
+            _playCollection = mongoDatabase.GetCollection<PlayRecord>("Plays");
             _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
@@ -133,6 +135,23 @@ namespace Zune.DB
             string key = ProfileImage.MakeKey(memberId, kind);
             return _profileImageCollection.Find(i => i.Key == key).FirstOrDefaultAsync();
         }
+
+        // ---- Play history (usage reports) ----
+
+        public async Task AddPlaysAsync(Guid memberId, IReadOnlyCollection<PlayRecord> plays)
+        {
+            if (plays.Count == 0)
+                return;
+            await _playCollection.InsertManyAsync(plays);
+            int trackPlays = plays.Count(p => p.ActionType == "trackPlay");
+            if (trackPlays > 0)
+                await _memberCollection.UpdateOneAsync(m => m.Id == memberId,
+                    Builders<Member>.Update.Inc(m => m.PlayCount, trackPlays));
+        }
+
+        public Task<List<PlayRecord>> GetPlaysAsync(Guid memberId, int limit) =>
+            _playCollection.Find(p => p.MemberId == memberId && p.ActionType == "trackPlay")
+                .SortByDescending(p => p.Played).Limit(limit).ToListAsync();
 
         // ---- Profile comments ----
 
