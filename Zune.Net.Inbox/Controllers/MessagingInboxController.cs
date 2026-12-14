@@ -67,14 +67,15 @@ namespace Zune.Net.Inbox.Controllers
             return message;
         }
 
+        // Zune asks for /messaging/{zuneTag}/inbox/unreadcount right after sign-in.
         [HttpGet]
-        public async Task<IActionResult> UnreadCont(string locale, string zuneTag)
+        public async Task<IActionResult> UnreadCount(string locale, string zuneTag)
         {
-            Member member = await _context.GetSingleAsync(m => m.ZuneTag == zuneTag);
+            Member member = await _context.GetByIdOrZuneTag(zuneTag);
             if (member == null)
-                return BadRequest($"User {zuneTag} does not exist.");
+                return NotFound();
 
-            return Content(member.Messages.Count(msg => !msg.IsRead).ToString());
+            return Content((member.Messages?.Count(msg => !msg.IsRead) ?? 0).ToString());
         }
     }
 }

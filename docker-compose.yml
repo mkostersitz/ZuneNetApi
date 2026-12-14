@@ -29,6 +29,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - "./traefik/traefik.yml:/traefik.yml:ro"
       - "traefik-certs:/certs"
+      - "./traefik/dynamic:/dynamic:ro"
+      - "./traefik/local-certs:/local-certs:ro"
     networks:
       - backend
 
@@ -151,11 +153,25 @@ services:
       - "traefik.http.routers.login-ssl.entrypoints=websecure"
       - "traefik.http.routers.login-ssl.tls.certresolver=letsencrypt"
       
-      - "traefik.http.routers.login-og.rule=Host(`login.zune.net`)"
+      - "traefik.http.routers.login-og.rule=Host(`login.zune.net`) || Host(`live.zune.net`)"
       - "traefik.http.routers.login-ssl-og.rule=Host(`login-ssl.zune.net`)"
       - "traefik.http.routers.login-ssl-og.entrypoints=websecure"
+
+      # The Zune software signs in through msidcrl40.dll, which only talks to
+      # login.live.com (its config is signature-checked, so it can't be redirected).
+      # Point login.live.com at this server in the Zune PC's hosts file and serve it
+      # with the certificate from scripts/make-login-live-cert.sh.
+      - "traefik.http.routers.login-live.rule=Host(`login.live.com`)"
+      - "traefik.http.routers.login-live.entrypoints=websecure"
+      - "traefik.http.routers.login-live.tls=true"
     environment:
       << : [*env-aspnet]
+      # Turns on /admin/accounts (add users and reset passwords from the Zune Modding
+      # Helper). Leave empty to keep it off. Callers send it as X-Zune-Admin-Key.
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
+      # Encrypts password hashes, salts and session keys in MongoDB (AES-256-GCM).
+      # 32 random bytes, base64: openssl rand -base64 32. Keep a copy: without it no one can sign in.
+      ZuneNetContext__DataKey: ${ZUNE_DATA_KEY:-}
 
   metaservices:
     build:
@@ -217,12 +233,12 @@ services:
     ports:
       - "8077:8080"
     labels:
-      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`)"
+      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`) || Host(`comments.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.rule=Host(`socialapi-ssl.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.tls.certresolver=letsencrypt"
       - "traefik.http.routers.socialapi-ssl.entrypoints=websecure"
       
-      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`)"
+      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`) || Host(`comments.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.rule=Host(`socialapi-ssl.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.entrypoints=websecure"
     environment:

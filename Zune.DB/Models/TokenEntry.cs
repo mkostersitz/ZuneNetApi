@@ -19,5 +19,12 @@ namespace Zune.DB.Models
         public string TokenHash { get; set; }
         
         public string UserName { get; set; }
+
+        /// <summary>
+        /// For DA tokens issued by the local token service: the base64 session key
+        /// (proof token) the client signs later requests with. Null otherwise.
+        /// </summary>
+        [BsonIgnoreIfNull]
+        public string SessionKey { get; set; }
     }
 }

@@ -8,6 +8,8 @@
 
   <ItemGroup>
     <Folder Include="Assets\Background\" />
+    <!-- Stock avatar and background pictures, served from ContentRootPath/Assets -->
+    <None Update="Assets\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
