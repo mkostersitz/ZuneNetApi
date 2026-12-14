@@ -37,8 +37,16 @@ namespace Zune.Net.Tiles.Controllers
             {
                 if (System.IO.File.Exists(path))
                     return PhysicalFile(path, "image/jpeg");
-                else
-                    return NotFound();
+
+                // No picture of its own (members without one are sent to default.jpg):
+                // answer with a stock Zune picture instead of a 404.
+                var (fallback, contentType) = type == TileType.Avatar
+                    ? ("USERTILE-ART-64X64-10.PNG", "image/png")
+                    : ("USERBACKGROUND-ART-536X196-10.JPG", "image/jpeg");
+                string fallbackPath = Path.Combine(_env.ContentRootPath, "Assets", type.ToString(), fallback);
+                return System.IO.File.Exists(fallbackPath)
+                    ? PhysicalFile(fallbackPath, contentType)
+                    : NotFound();
             }
             else if (Request.Method == "POST")
             {

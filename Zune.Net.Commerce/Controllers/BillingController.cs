@@ -40,6 +40,21 @@ namespace CommerceZuneNet.Controllers
             };
         }
 
+        // Account > Billing in the Zune software lists the saved credit cards. Nothing is
+        // stored here, so it gets an empty list instead of a 404.
+        [HttpPost]
+        public ActionResult<GetCreditCardResponse> GetCreditCards()
+        {
+            return new GetCreditCardResponse();
+        }
+
+        // Zune Pass offers: none can be bought any more.
+        [HttpPost]
+        public ActionResult<EnumerateSubscriptionsResponse> EnumerateSubscriptionOffers()
+        {
+            return new EnumerateSubscriptionsResponse();
+        }
+
         [HttpPost]
         public ActionResult<EnumeratePointsBundlesResponse> EnumeratePointsBundles()
         {
