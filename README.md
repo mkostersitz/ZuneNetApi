@@ -143,3 +143,6 @@ The login service logs each sign-in request (with the password redacted) and Com
 /music/artist/{mbid}/toplisteners
 /members?q={query}
 ```
+
+## Protocol reference
+What we know about how the Zune software and players talk to these services (sign-in, commerce, billing, social and more), found by decompiling and tracing the client, is in [docs/protocol](docs/protocol/README.md). Add new findings there.
