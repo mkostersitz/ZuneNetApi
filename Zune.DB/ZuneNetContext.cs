@@ -16,6 +16,7 @@ namespace Zune.DB
         private readonly IMongoCollection<LocalAccount> _accountCollection;
         private readonly IMongoCollection<InboxMessage> _messageCollection;
         private readonly IMongoCollection<ProfileComment> _commentCollection;
+        private readonly IMongoCollection<ProfileImage> _profileImageCollection;
         private readonly FieldProtector? _protector;
 
         /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
@@ -42,6 +43,7 @@ namespace Zune.DB
             _accountCollection = mongoDatabase.GetCollection<LocalAccount>(dbSettings.AccountCollectionName ?? "LocalAccounts");
             _messageCollection = mongoDatabase.GetCollection<InboxMessage>(dbSettings.MessageCollectionName ?? "Messages");
             _commentCollection = mongoDatabase.GetCollection<ProfileComment>(dbSettings.CommentCollectionName ?? "Comments");
+            _profileImageCollection = mongoDatabase.GetCollection<ProfileImage>("ProfileImages");
             _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
@@ -120,6 +122,17 @@ namespace Zune.DB
             _messageCollection.UpdateOneAsync(m => m.Id == id, Builders<InboxMessage>.Update.Set(m => m.IsRead, true));
 
         public Task DeleteMessageAsync(Guid id) => _messageCollection.DeleteOneAsync(m => m.Id == id);
+
+        // ---- Profile pictures and backgrounds ----
+
+        public Task SetProfileImageAsync(ProfileImage image) =>
+            _profileImageCollection.ReplaceOneAsync(i => i.Key == image.Key, image, new ReplaceOptions { IsUpsert = true });
+
+        public Task<ProfileImage> GetProfileImageAsync(Guid memberId, string kind)
+        {
+            string key = ProfileImage.MakeKey(memberId, kind);
+            return _profileImageCollection.Find(i => i.Key == key).FirstOrDefaultAsync();
+        }
 
         // ---- Profile comments ----
 
