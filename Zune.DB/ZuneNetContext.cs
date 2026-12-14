@@ -63,15 +63,20 @@ namespace Zune.DB
                 : GetSingleAsync(m => m.ZuneTag == value);
         }
 
-        /// <summary>Finds a member by Zune tag, ignoring case (people type tags by hand).</summary>
+        /// <summary>
+        /// Finds a member by Zune tag, ignoring case (people type tags by hand). The Zune
+        /// software also lets people address messages and friend requests to a Windows Live
+        /// ID email address, so a value with an @ also matches the member's account name.
+        /// </summary>
         public Task<Member?> GetByZuneTagIgnoreCase(string zuneTag)
         {
             if (string.IsNullOrWhiteSpace(zuneTag))
                 return Task.FromResult<Member?>(null);
-            var filter = Builders<Member>.Filter.Regex(
-                m => m.ZuneTag,
-                new MongoDB.Bson.BsonRegularExpression(
-                    $"^{System.Text.RegularExpressions.Regex.Escape(zuneTag.Trim())}$", "i"));
+            var exact = new MongoDB.Bson.BsonRegularExpression(
+                $"^{System.Text.RegularExpressions.Regex.Escape(zuneTag.Trim())}$", "i");
+            var filter = Builders<Member>.Filter.Regex(m => m.ZuneTag, exact);
+            if (zuneTag.Contains('@'))
+                filter |= Builders<Member>.Filter.Regex(m => m.UserName, exact);
             return _memberCollection.Find(filter).FirstOrDefaultAsync()!;
         }
 
