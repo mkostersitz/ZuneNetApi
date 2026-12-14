@@ -85,7 +85,6 @@ namespace CommerceZuneNet.Controllers
         public IActionResult GetKey()
         {
             return Xml(new XElement(Ns + "GetKeyResponse",
-                new XElement(Ns + "KeyIdentifier", 1),
                 new XElement(Ns + "PublicKey", Convert.ToHexString(PublicKeyBlob(s_cardKey)))));
         }
 
