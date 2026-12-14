@@ -14,6 +14,8 @@ namespace Zune.DB
         private readonly IMongoCollection<TokenEntry> _authCollection;
         private readonly IMongoCollection<ImageEntry> _imageCollection;
         private readonly IMongoCollection<LocalAccount> _accountCollection;
+        private readonly IMongoCollection<InboxMessage> _messageCollection;
+        private readonly IMongoCollection<ProfileComment> _commentCollection;
         private readonly FieldProtector? _protector;
 
         /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
@@ -38,6 +40,8 @@ namespace Zune.DB
             _authCollection = mongoDatabase.GetCollection<TokenEntry>(dbSettings.AuthCollectionName);
             _imageCollection = mongoDatabase.GetCollection<ImageEntry>(dbSettings.ImageCollectionName);
             _accountCollection = mongoDatabase.GetCollection<LocalAccount>(dbSettings.AccountCollectionName ?? "LocalAccounts");
+            _messageCollection = mongoDatabase.GetCollection<InboxMessage>(dbSettings.MessageCollectionName ?? "Messages");
+            _commentCollection = mongoDatabase.GetCollection<ProfileComment>(dbSettings.CommentCollectionName ?? "Comments");
             _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
@@ -58,6 +62,71 @@ namespace Zune.DB
                 ? GetSingleAsync(m => m.Id == id || m.UserReadID == id)
                 : GetSingleAsync(m => m.ZuneTag == value);
         }
+
+        /// <summary>Finds a member by Zune tag, ignoring case (people type tags by hand).</summary>
+        public Task<Member?> GetByZuneTagIgnoreCase(string zuneTag)
+        {
+            if (string.IsNullOrWhiteSpace(zuneTag))
+                return Task.FromResult<Member?>(null);
+            var filter = Builders<Member>.Filter.Regex(
+                m => m.ZuneTag,
+                new MongoDB.Bson.BsonRegularExpression(
+                    $"^{System.Text.RegularExpressions.Regex.Escape(zuneTag.Trim())}$", "i"));
+            return _memberCollection.Find(filter).FirstOrDefaultAsync()!;
+        }
+
+        // ---- Social: friends and profile fields ----
+
+        /// <summary>Makes two members friends of each other.</summary>
+        public async Task AddFriendshipAsync(Guid a, Guid b)
+        {
+            if (a == b)
+                return;
+            await _memberCollection.UpdateOneAsync(m => m.Id == a, Builders<Member>.Update.AddToSet(m => m.Friends, b));
+            await _memberCollection.UpdateOneAsync(m => m.Id == b, Builders<Member>.Update.AddToSet(m => m.Friends, a));
+        }
+
+        /// <summary>Ends a friendship in both directions.</summary>
+        public async Task RemoveFriendshipAsync(Guid a, Guid b)
+        {
+            await _memberCollection.UpdateOneAsync(m => m.Id == a, Builders<Member>.Update.Pull(m => m.Friends, b));
+            await _memberCollection.UpdateOneAsync(m => m.Id == b, Builders<Member>.Update.Pull(m => m.Friends, a));
+        }
+
+        /// <summary>Sets one profile text field (DisplayName, Status, Bio, Location).</summary>
+        public Task SetProfileFieldAsync(Guid memberId, string fieldName, string value) =>
+            _memberCollection.UpdateOneAsync(m => m.Id == memberId,
+                Builders<Member>.Update.Set(fieldName, value).Set(m => m.Updated, DateTime.UtcNow));
+
+        // ---- Inbox ----
+
+        public Task AddMessageAsync(InboxMessage message) => _messageCollection.InsertOneAsync(message);
+
+        public Task<List<InboxMessage>> GetInboxAsync(Guid recipientId) =>
+            _messageCollection.Find(m => m.RecipientId == recipientId).SortByDescending(m => m.Received).ToListAsync();
+
+        public Task<InboxMessage> GetMessageAsync(Guid id) =>
+            _messageCollection.Find(m => m.Id == id).FirstOrDefaultAsync();
+
+        public Task<long> CountUnreadAsync(Guid recipientId) =>
+            _messageCollection.CountDocumentsAsync(m => m.RecipientId == recipientId && !m.IsRead);
+
+        public Task MarkMessageReadAsync(Guid id) =>
+            _messageCollection.UpdateOneAsync(m => m.Id == id, Builders<InboxMessage>.Update.Set(m => m.IsRead, true));
+
+        public Task DeleteMessageAsync(Guid id) => _messageCollection.DeleteOneAsync(m => m.Id == id);
+
+        // ---- Profile comments ----
+
+        public Task AddCommentAsync(ProfileComment comment) => _commentCollection.InsertOneAsync(comment);
+
+        public Task<List<ProfileComment>> GetCommentsAsync(Guid profileId) =>
+            _commentCollection.Find(c => c.ProfileId == profileId).SortByDescending(c => c.Posted).ToListAsync();
+
+        public Task<ProfileComment> GetCommentAsync(Guid id) =>
+            _commentCollection.Find(c => c.Id == id).FirstOrDefaultAsync();
+
+        public Task DeleteCommentAsync(Guid id) => _commentCollection.DeleteOneAsync(c => c.Id == id);
 
         public async Task CreateAsync(Member newMember) =>
             await _memberCollection.InsertOneAsync(newMember);

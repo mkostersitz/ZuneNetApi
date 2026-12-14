@@ -1,10 +1,14 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Atom;
 using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Zune.DB;
+using Zune.Net.Middleware;
 using Zune.Xml.SocialApi;
 
 // For more information on enabling Web API for empty projects, visit https://go.microsoft.com/fwlink/?LinkID=397860
@@ -18,12 +22,15 @@ namespace Zune.SocialApi.Controllers
     public class MembersController : ControllerBase
     {
         private readonly ZuneNetContext _database;
-        public MembersController(ZuneNetContext database)
+        private readonly ILogger<MembersController> _logger;
+
+        public MembersController(ZuneNetContext database, ILogger<MembersController> logger)
         {
             _database = database;
+            _logger = logger;
         }
 
-        [Route("{zuneTag}")]
+        [HttpGet("{zuneTag}")]
         public async Task<ActionResult<Member>> Info(string zuneTag)
         {
             var member = await _database.GetByIdOrZuneTag(zuneTag);
@@ -42,7 +49,7 @@ namespace Zune.SocialApi.Controllers
         }
 
         // The profile picture: Zune asks for /members/{id or tag}/usertile after sign-in.
-        [Route("{zuneTag}/usertile")]
+        [HttpGet("{zuneTag}/usertile")]
         public async Task<IActionResult> UserTile(string zuneTag)
         {
             var member = await _database.GetByIdOrZuneTag(zuneTag);
@@ -55,7 +62,7 @@ namespace Zune.SocialApi.Controllers
             return Redirect(tile);
         }
 
-        [Route("{zuneTag}/friends")]
+        [HttpGet("{zuneTag}/friends")]
         public async Task<ActionResult<Feed<Member>>> Friends(string zuneTag)
         {
             string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
@@ -84,36 +91,201 @@ namespace Zune.SocialApi.Controllers
                 foreach (var friendId in member.Friends)
                 {
                     var friend = await _database.GetAsync(friendId);
-                    feed.Entries.Add(friend.GetXmlMember());
+                    if (friend != null)
+                        feed.Entries.Add(friend.GetXmlMember());
                 }
 
             return feed;
         }
 
-        // comments.zune.net/members/{tag}/comments (profile wall). No comments are stored
-        // yet, so answer with an empty feed instead of a 404.
-        [Route("{zuneTag}/comments")]
-        public async Task<ActionResult<Feed<Member>>> Comments(string zuneTag)
+        // The Zune software removes a friend by posting "delete user {tag}" (text/plain)
+        // to its own /members/{id}/friends. Friends are added by accepting a friend request
+        // in the inbox (see Zune.Net.Inbox).
+        [HttpPost("{zuneTag}/friends")]
+        public async Task<IActionResult> ManageFriends(string zuneTag)
+        {
+            var member = await GetAuthedMemberFor(zuneTag);
+            if (member == null)
+                return Unauthorized();
+
+            string body = (await ReadBodyAsync()).Trim();
+            const string deletePrefix = "delete user ";
+            if (body.StartsWith(deletePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var friend = await _database.GetByZuneTagIgnoreCase(body[deletePrefix.Length..].Trim());
+                if (friend != null)
+                    await _database.RemoveFriendshipAsync(member.Id, friend.Id);
+                _logger.LogInformation("Friends: removed a friend");
+                return Ok();
+            }
+
+            _logger.LogWarning("Friends: unknown request {Body}", body.Split(' ').FirstOrDefault());
+            return BadRequest();
+        }
+
+        // Profile edits: the client posts the new value (text/plain) to
+        // /members/{id}/displayname, /location, /status or /bio.
+        [HttpPost("{zuneTag}/displayname")]
+        [HttpPost("{zuneTag}/location")]
+        [HttpPost("{zuneTag}/status")]
+        [HttpPost("{zuneTag}/bio")]
+        public async Task<IActionResult> EditProfile(string zuneTag)
+        {
+            string field = Request.Path.Value.TrimEnd('/').Split('/').Last().ToLowerInvariant();
+            var member = await GetAuthedMemberFor(zuneTag);
+            if (member == null)
+                return Unauthorized();
+
+            string value = (await ReadBodyAsync()).Trim();
+            int max = field switch { "displayname" => 15, "location" => 30, "status" => 60, _ => 300 };
+            if (value.Length > max)
+                value = value[..max];
+
+            string property = field switch
+            {
+                "displayname" => nameof(DB.Models.Member.DisplayName),
+                "location" => nameof(DB.Models.Member.Location),
+                "status" => nameof(DB.Models.Member.Status),
+                _ => nameof(DB.Models.Member.Bio),
+            };
+            await _database.SetProfileFieldAsync(member.Id, property, value);
+            _logger.LogInformation("Profile: {Field} updated", field);
+            return Ok();
+        }
+
+        // comments.zune.net/members/{tag}/comments: the profile wall.
+        [HttpGet("{zuneTag}/comments")]
+        public async Task<ActionResult<Feed<Comment>>> Comments(string zuneTag)
         {
             string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
 
-            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            var member = await _database.GetByIdOrZuneTag(zuneTag) ?? await _database.GetByZuneTagIgnoreCase(zuneTag);
             if (member == null)
                 return NotFound();
 
-            return new Feed<Member>
+            var all = await _database.GetCommentsAsync(member.Id);
+            int startIndex = int.TryParse((string)Request.Query["startIndex"], out var si) && si > 0 ? si : 1;
+            int chunkSize = int.TryParse((string)Request.Query["chunkSize"], out var cs) && cs > 0 ? cs : 10;
+
+            var feed = new Feed<Comment>
             {
                 Namespace = Constants.ZUNE_PROFILES_NAMESPACE,
                 Links = { new Link(requestUrl) },
-                Updated = DateTime.UtcNow,
+                Updated = all.Count > 0 ? all[0].Posted : DateTime.UtcNow,
                 Title = member.ZuneTag + "'s Comments",
                 Id = member.Id.ToString(),
                 Entries = new(),
                 Rights = "Copyright (c) Microsoft Corporation.  All rights reserved."
             };
+            foreach (var c in all.Skip(startIndex - 1).Take(chunkSize))
+                feed.Entries.Add(ToXmlComment(c));
+
+            return feed;
         }
 
-        [Route("{zuneTag}/badges")]
+        // The client posts the comment text and reads feed/entry/id from the answer.
+        [HttpPost("{zuneTag}/comments")]
+        public async Task<ActionResult<Feed<Comment>>> AddComment(string zuneTag)
+        {
+            if (!this.TryGetAuthedMember(out var author) || author == null)
+                return Unauthorized();
+
+            var profile = await _database.GetByIdOrZuneTag(zuneTag) ?? await _database.GetByZuneTagIgnoreCase(zuneTag);
+            if (profile == null)
+                return NotFound();
+
+            string text = (await ReadBodyAsync()).Trim();
+            if (text.Length == 0)
+                return BadRequest();
+            if (text.Length > 1000)
+                text = text[..1000];
+
+            var comment = new DB.Models.ProfileComment
+            {
+                Id = Guid.NewGuid(),
+                ProfileId = profile.Id,
+                AuthorId = author.Id,
+                AuthorTag = author.ZuneTag,
+                Text = text,
+                Posted = DateTime.UtcNow,
+            };
+            await _database.AddCommentAsync(comment);
+            _logger.LogInformation("Comments: comment added");
+
+            return new Feed<Comment>
+            {
+                Namespace = Constants.ZUNE_PROFILES_NAMESPACE,
+                Title = profile.ZuneTag + "'s Comments",
+                Id = profile.Id.ToString(),
+                Updated = comment.Posted,
+                Entries = { ToXmlComment(comment) },
+            };
+        }
+
+        [HttpDelete("{zuneTag}/comments/{commentId}")]
+        public async Task<IActionResult> DeleteComment(string zuneTag, string commentId)
+        {
+            if (!this.TryGetAuthedMember(out var me) || me == null)
+                return Unauthorized();
+
+            if (commentId.StartsWith(DB.Models.ProfileComment.ID_PREFIX))
+                commentId = commentId[DB.Models.ProfileComment.ID_PREFIX.Length..];
+            if (!Guid.TryParse(commentId, out var id))
+                return NotFound();
+
+            var comment = await _database.GetCommentAsync(id);
+            if (comment == null)
+                return Ok();
+            // The profile owner and the comment's author may delete it.
+            if (comment.ProfileId != me.Id && comment.AuthorId != me.Id)
+                return Forbid();
+
+            await _database.DeleteCommentAsync(id);
+            return Ok();
+        }
+
+        private static Comment ToXmlComment(DB.Models.ProfileComment c) => new()
+        {
+            Id = c.Id.ToString(),
+            Title = c.AuthorTag,
+            Content = c.Text,
+            Updated = c.Posted,
+            Author = new Author
+            {
+                Name = c.AuthorTag,
+                Url = "http://social.zune.net/member/" + c.AuthorTag
+            },
+        };
+
+        private async Task<string> ReadBodyAsync()
+        {
+            if (Request.HasFormContentType)
+            {
+                var form = await Request.ReadFormAsync();
+                // A form post carries the value in its single (or only meaningful) field.
+                return form.Count == 0 ? string.Empty : (string)form[form.Keys.First()];
+            }
+
+            using var reader = new StreamReader(Request.Body, Encoding.UTF8);
+            return await reader.ReadToEndAsync();
+        }
+
+        /// <summary>The signed-in member, if the tag or id in the URL is theirs.</summary>
+        private async Task<DB.Models.Member> GetAuthedMemberFor(string zuneTagOrId)
+        {
+            if (!this.TryGetAuthedMember(out var authed) || authed == null)
+                return null;
+
+            if (string.Equals(authed.ZuneTag, zuneTagOrId, StringComparison.OrdinalIgnoreCase)
+                || authed.Id.ToString().Equals(zuneTagOrId, StringComparison.OrdinalIgnoreCase)
+                || authed.UserReadID.ToString().Equals(zuneTagOrId, StringComparison.OrdinalIgnoreCase))
+                return authed;
+
+            var named = await _database.GetByIdOrZuneTag(zuneTagOrId);
+            return named?.Id == authed.Id ? authed : null;
+        }
+
+        [HttpGet("{zuneTag}/badges")]
         public async Task<ActionResult<Feed<Badge>>> Badges(string zuneTag)
         {
             string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
