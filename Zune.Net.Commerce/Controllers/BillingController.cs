@@ -75,8 +75,9 @@ namespace CommerceZuneNet.Controllers
         }
 
         // Before adding a card the Zune software fetches a public key (GetKeyRequest with a
-        // KeyIdentifier) and encrypts the card number with it. CryptoAPI imports the key with
-        // CryptStringToBinary + CryptImportKey, so it is a base64 PUBLICKEYBLOB.
+        // KeyIdentifier) and encrypts the card number with it. ZuneService.dll turns the
+        // PublicKey text into bytes two hex digits at a time and passes them to CryptImportKey
+        // (PROV_RSA_AES), so it is a hex-encoded PUBLICKEYBLOB. Base64 fails with NTE_BAD_VER.
         // The key lives only in memory: card numbers are never kept, so nothing needs it later.
         static readonly RSA s_cardKey = RSA.Create(2048);
 
@@ -85,7 +86,7 @@ namespace CommerceZuneNet.Controllers
         {
             return Xml(new XElement(Ns + "GetKeyResponse",
                 new XElement(Ns + "KeyIdentifier", 1),
-                new XElement(Ns + "PublicKey", Convert.ToBase64String(PublicKeyBlob(s_cardKey)))));
+                new XElement(Ns + "PublicKey", Convert.ToHexString(PublicKeyBlob(s_cardKey)))));
         }
 
         // Adding a card: keep only what Account > Billing shows (type, holder, last four
@@ -132,31 +133,41 @@ namespace CommerceZuneNet.Controllers
             return Xml(new XElement(Ns + responseName, new XElement(Ns + "PaymentInstrumentID", paymentId)));
         }
 
-        // The number arrives either in clear or encrypted with the GetKey key
-        // (CryptEncrypt output is little-endian, PKCS#1 v1.5). Only the last four digits
-        // are returned; everything else is dropped here.
+        // The number arrives either in clear or, from ZuneService.dll, as hex text holding a
+        // CryptoAPI SIMPLEBLOB (an AES-192 session key encrypted with the GetKey RSA key,
+        // little-endian, PKCS#1 v1.5), each part preceded by its 4-byte little-endian length,
+        // followed by the length and AES-CBC (zero IV, PKCS#7) encryption of the UTF-16 number.
+        // Only the last four digits are returned; everything else is dropped here.
         static string LastFour(string accountNumber)
         {
             if (string.IsNullOrEmpty(accountNumber)) return null;
-            string digits = new string(accountNumber.Where(char.IsDigit).ToArray());
-            if (digits.Length >= 12 && digits.Length == accountNumber.Length)
-                return digits[^4..];
+            if (accountNumber.Length is >= 12 and <= 19 && accountNumber.All(char.IsDigit))
+                return accountNumber[^4..];
+            byte[] plain = null;
             try
             {
-                byte[] cipher = Convert.FromBase64String(accountNumber);
-                Array.Reverse(cipher);
-                byte[] plain = s_cardKey.Decrypt(cipher, RSAEncryptionPadding.Pkcs1);
-                string result = null;
-                foreach (var encoding in new[] { Encoding.Unicode, Encoding.UTF8 })
-                {
-                    string text = new string(encoding.GetString(plain).Where(char.IsDigit).ToArray());
-                    if (text.Length >= 4) { result = text[^4..]; break; }
-                }
-                Array.Clear(plain);
-                return result;
+                // SIMPLEBLOB header: bType 1, version 2, reserved 0, CALG_AES_* (0x660e-0x6610)
+                var m = System.Text.RegularExpressions.Regex.Match(accountNumber, "01020000(0[Ee]|0[Ff]|10)660000", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!m.Success || m.Index < 8 || m.Index % 2 != 0) return null;
+                byte[] data = Convert.FromHexString(accountNumber[(m.Index - 8)..]);
+                int blobLen = BitConverter.ToInt32(data, 0);
+                if (blobLen < 12 + 64 || 4 + blobLen + 4 > data.Length) return null;
+                byte[] encryptedKey = data[(4 + 12)..(4 + blobLen)];
+                Array.Reverse(encryptedKey);
+                byte[] sessionKey = s_cardKey.Decrypt(encryptedKey, RSAEncryptionPadding.Pkcs1);
+
+                int cipherLen = BitConverter.ToInt32(data, 4 + blobLen);
+                int start = 4 + blobLen + 4;
+                if (cipherLen <= 0 || start + cipherLen > data.Length) return null;
+                using var aes = Aes.Create();
+                aes.Key = sessionKey;
+                plain = aes.DecryptCbc(data.AsSpan(start, cipherLen), new byte[16], PaddingMode.PKCS7);
+                Array.Clear(sessionKey);
+                string digits = new string(Encoding.Unicode.GetString(plain).Where(char.IsDigit).ToArray());
+                return digits.Length >= 4 ? digits[^4..] : null;
             }
-            catch (Exception ex) when (ex is FormatException or CryptographicException) { }
-            return null;
+            catch (Exception ex) when (ex is FormatException or CryptographicException or ArgumentException) { return null; }
+            finally { if (plain != null) Array.Clear(plain); }
         }
 
         static byte[] PublicKeyBlob(RSA rsa)
