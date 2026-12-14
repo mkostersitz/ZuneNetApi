@@ -12,6 +12,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Zune.DB;
 using Zune.Xml.Commerce;
+using Zune.Net.Helpers;
+using Zune.Xml.Catalog;
 
 namespace CommerceZuneNet.Controllers
 {
@@ -26,46 +28,98 @@ namespace CommerceZuneNet.Controllers
             _database = database;
         }
 
+        // Purchase history, one media type at a time (mediaTypeOrCategory = Track, Video,
+        // Movie, ...). Songs come from the member's own simulated purchases; the other
+        // media types can't be bought here yet, so they are empty. Points bundles are not
+        // media: they are listed only when no type is given or "PointsBundle" is asked for.
         [HttpPost]
-        public ActionResult<Feed> PurchaseHistory([FromQuery] string mediaTypeOrCategory = null)
+        public IActionResult PurchaseHistory([FromQuery] string mediaTypeOrCategory = null)
         {
-            var feed = new Feed
-            {
-                Entries =
-                {
-                    new Entry
-                    {
-                        Id = "06d4ec5e-a1b2-4895-9a09-ca3e8451bcc7",
-                        Content = "Purchased something from Chuck Berry",
-                        Links =
-                        {
-                            new("http://catalog.zune.net/v3.2/en-US/music/album/06d4ec5e-a1b2-4895-9a09-ca3e8451bcc7")
-                        },
-                        Title = "Oh Baby Doll / Lajaunda (espanol)"
-                    }
-                }
-            };
+            this.TryGetAuthedMember(out var member);
 
-            // The Zune software asks for one media type at a time (Track, Video, Movie...).
-            // Points bundles are not media, so they are listed only when no type is given
-            // or "PointsBundle" is asked for.
+            if (string.Equals(mediaTypeOrCategory, "Track", StringComparison.OrdinalIgnoreCase))
+                return TrackPurchaseHistory(member);
+
+            var feed = new XElement(A + "feed",
+                new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName),
+                new XElement(A + "title", new XAttribute("type", "text"), "Purchase History"),
+                new XElement(A + "id", "purchaseHistory"),
+                new XElement(A + "updated", XmlDate(DateTime.UtcNow)));
+
             bool wantsPoints = string.IsNullOrEmpty(mediaTypeOrCategory)
                 || mediaTypeOrCategory.Equals("PointsBundle", StringComparison.OrdinalIgnoreCase);
-            if (wantsPoints && this.TryGetAuthedMember(out var member) && member?.PointsPurchases != null)
+            if (wantsPoints && member?.PointsPurchases != null)
             {
                 foreach (var p in member.PointsPurchases.OrderByDescending(p => p.PurchaseDate))
                 {
-                    feed.Entries.Add(new Entry
-                    {
-                        Id = p.TransactionId,
-                        Title = $"{p.Points} Microsoft Points",
-                        Content = $"Bought {p.Points} Microsoft Points ({p.PriceText}, simulated)",
-                        Updated = p.PurchaseDate,
-                    });
+                    feed.Add(new XElement(A + "entry",
+                        new XElement(A + "title", new XAttribute("type", "text"), $"{p.Points} Microsoft Points"),
+                        new XElement(A + "id", p.TransactionId),
+                        new XElement(A + "updated", XmlDate(p.PurchaseDate)),
+                        new XElement(A + "content", new XAttribute("type", "text"),
+                            $"Bought {p.Points} Microsoft Points ({p.PriceText}, simulated)")));
                 }
             }
-            return feed;
+            return AtomResult(feed);
         }
+
+        // Songs bought, newest first, in the shape the Zune software's TrackPurchaseHistory
+        // reads: the catalog track fields plus purchaseDate and mediaInstances/mediaInstance
+        // (isDownloadable, licenseRight). isDownloadable is true so the app offers to
+        // download the song again rather than to buy it again.
+        IActionResult TrackPurchaseHistory(Member member)
+        {
+            var purchases = (member?.MediaPurchases ?? new List<MediaPurchase>())
+                .OrderByDescending(p => p.PurchaseDate).ToList();
+            var feed = new XElement(A + "feed",
+                new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName),
+                new XElement(A + "title", new XAttribute("type", "text"), "Purchase History"),
+                new XElement(A + "id", "purchaseHistory"),
+                new XElement(A + "updated", XmlDate(purchases.FirstOrDefault()?.PurchaseDate ?? DateTime.UtcNow)));
+
+            foreach (var p in purchases)
+            {
+                var entry = new XElement(A + "entry",
+                    new XElement(A + "title", new XAttribute("type", "text"), p.Title ?? "Unknown song"),
+                    new XElement(A + "id", "urn:uuid:" + p.TrackId),
+                    new XElement(A + "updated", XmlDate(p.PurchaseDate)),
+                    new XElement(A + "primaryArtist",
+                        new XElement(A + "id", "urn:uuid:" + p.ArtistId),
+                        new XElement(A + "name", p.ArtistName ?? string.Empty)),
+                    new XElement(A + "trackNumber", p.TrackNumber),
+                    new XElement(A + "length", System.Xml.XmlConvert.ToString(p.Length)),
+                    new XElement(A + "purchaseDate", XmlDate(p.PurchaseDate)),
+                    new XElement(A + "mediaInstances",
+                        new XElement(A + "mediaInstance",
+                            new XElement(A + "id", "urn:uuid:" + MediaOffers.Encode(p.TrackId, MediaOfferKind.TrackInstance)),
+                            new XElement(A + "isDownloadable", "true"),
+                            new XElement(A + "licenseRight", "Purchase"),
+                            new XElement(A + "audioEncoding", "MP3"))));
+                if (p.AlbumId != Guid.Empty)
+                {
+                    entry.Add(new XElement(A + "album",
+                        new XElement(A + "id", "urn:uuid:" + p.AlbumId),
+                        new XElement(A + "title", p.AlbumTitle ?? string.Empty),
+                        new XElement(A + "primaryArtist",
+                            new XElement(A + "id", "urn:uuid:" + p.ArtistId),
+                            new XElement(A + "name", p.ArtistName ?? string.Empty))));
+                }
+                feed.Add(entry);
+            }
+            return AtomResult(feed);
+        }
+
+        static readonly XNamespace A = Atom.Constants.ATOM_NAMESPACE;
+
+        static string XmlDate(DateTime d) =>
+            System.Xml.XmlConvert.ToString(DateTime.SpecifyKind(d, DateTimeKind.Utc), System.Xml.XmlDateTimeSerializationMode.Utc);
+
+        static IActionResult AtomResult(XElement feed) => new ContentResult
+        {
+            Content = feed.ToString(SaveOptions.DisableFormatting),
+            ContentType = "application/atom+xml; charset=utf-8",
+            StatusCode = 200,
+        };
 
         // Account > Billing in the Zune software lists the saved credit cards. Nothing is
         // stored here, so it gets an empty list instead of a 404.
@@ -325,5 +379,133 @@ namespace CommerceZuneNet.Controllers
                     E("PointsBalance", member.PointsBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     E("SongCreditBalance", member.SongCreditBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
         }
+
+        // Buying songs and albums with points (PurchaseRequest: Offers/Offer with OfferID
+        // and ExpectedPrice, PaymentInfo). The offer ids come from the catalog rights and
+        // name the song or album (MediaOffers). The purchase is simulated: the points come
+        // off the member's balance and each song is recorded for purchase history. A song
+        // bought before is not charged again.
+        [HttpPost]
+        public async Task<IActionResult> PurchaseAsset()
+        {
+            if (!this.TryGetAuthedMember(out var member) || member == null)
+                return Unauthorized();
+
+            var body = await ReadBodyAsync();
+            var offerIds = body?.Descendants(Ns + "Offer")
+                .Select(o => o.Element(Ns + "OfferID")?.Value?.Trim())
+                .Where(id => !string.IsNullOrEmpty(id))
+                .ToList() ?? new List<string>();
+            if (offerIds.Count == 0)
+                return PurchaseError(400, "No offers in the purchase request.");
+
+            member.MediaPurchases ??= new List<MediaPurchase>();
+            var owned = new HashSet<Guid>(member.MediaPurchases.Select(p => p.TrackId));
+            string transactionId = Guid.NewGuid().ToString();
+            var now = DateTime.UtcNow;
+            var bought = new List<MediaPurchase>();
+            int total = 0;
+
+            foreach (var offerId in offerIds)
+            {
+                if (!MediaOffers.TryDecode(offerId, out var mediaId, out var kind))
+                    return PurchaseError(400, $"Unknown offer {offerId}.");
+
+                if (kind == MediaOfferKind.TrackPurchase)
+                {
+                    if (owned.Contains(mediaId) || bought.Any(b => b.TrackId == mediaId))
+                        continue;
+                    var track = await LookupAsync(() => MusicBrainz.GetTrackByMBID(mediaId));
+                    var purchase = FromTrack(track, mediaId, offerId, transactionId, now);
+                    purchase.Points = MediaOffers.TrackPoints;
+                    bought.Add(purchase);
+                    total += purchase.Points;
+                }
+                else if (kind == MediaOfferKind.AlbumPurchase)
+                {
+                    var album = await LookupAsync(() => MusicBrainz.GetAlbumByMBID(mediaId));
+                    var tracks = album?.Tracks ?? new List<Zune.Xml.Catalog.Track>();
+                    int albumPoints = MediaOffers.AlbumPoints(tracks.Count);
+                    var newTracks = new List<MediaPurchase>();
+                    foreach (var t in tracks)
+                    {
+                        if (!Guid.TryParse(t.Id, out var trackId) || owned.Contains(trackId) || bought.Any(b => b.TrackId == trackId))
+                            continue;
+                        var purchase = FromTrack(t, trackId, offerId, transactionId, now);
+                        purchase.AlbumId = mediaId;
+                        purchase.AlbumTitle = album.Title;
+                        if (purchase.ArtistId == Guid.Empty && album.PrimaryArtist != null)
+                        {
+                            purchase.ArtistId = album.PrimaryArtist.Id;
+                            purchase.ArtistName = album.PrimaryArtist.Title;
+                        }
+                        purchase.BoughtAsAlbum = true;
+                        newTracks.Add(purchase);
+                    }
+                    if (newTracks.Count == 0)
+                        continue;
+                    // Owning some songs already lowers the album price to the remaining songs.
+                    int points = newTracks.Count == tracks.Count
+                        ? albumPoints
+                        : Math.Min(albumPoints, newTracks.Count * MediaOffers.TrackPoints);
+                    for (int i = 0; i < newTracks.Count; i++)
+                        newTracks[i].Points = points / newTracks.Count + (i < points % newTracks.Count ? 1 : 0);
+                    bought.AddRange(newTracks);
+                    total += points;
+                }
+                else
+                {
+                    return PurchaseError(400, $"Offer {offerId} can't be bought.");
+                }
+            }
+
+            if (total > member.PointsBalance)
+                return PurchaseError(402, "Not enough Microsoft Points.");
+
+            member.PointsBalance -= total;
+            member.MediaPurchases.AddRange(bought);
+            if (bought.Count > 0)
+                await _database.UpdateAsync(member.Id, member);
+
+            return Xml(new XElement(Ns + "PurchaseResponse",
+                E("TransactionID", transactionId),
+                new XElement(Ns + "Balances",
+                    E("PointsBalance", member.PointsBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    E("SongCreditBalance", member.SongCreditBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
+        }
+
+        static MediaPurchase FromTrack(Zune.Xml.Catalog.Track track, Guid trackId, string offerId, string transactionId, DateTime when) => new()
+        {
+            TransactionId = transactionId,
+            OfferId = offerId,
+            TrackId = trackId,
+            Title = track?.Title,
+            TrackNumber = track?.TrackNumber ?? 0,
+            Length = track != null ? (TimeSpan)track.Duration : TimeSpan.Zero,
+            ArtistId = track?.PrimaryArtist?.Id ?? Guid.Empty,
+            ArtistName = track?.PrimaryArtist?.Title,
+            AlbumId = track?.Album?.Id ?? Guid.Empty,
+            AlbumTitle = track?.Album?.Title,
+            PurchaseDate = when,
+        };
+
+        // Song and album names come from MusicBrainz, as in the catalog. A failed lookup
+        // still lets the purchase go through; history then shows the song without names.
+        static async Task<T> LookupAsync<T>(Func<T> lookup) where T : class
+        {
+            try { return await Task.Run(lookup); }
+            catch (Exception) { return null; }
+        }
+
+        // ZuneService.dll reads errors from <Response>/Error/ErrorCode and Description.
+        static IActionResult PurchaseError(int status, string description) => new ContentResult
+        {
+            Content = new XElement(Ns + "PurchaseResponse",
+                new XElement(Ns + "Error",
+                    E("ErrorCode", "0x80070057"),
+                    E("Description", description))).ToString(SaveOptions.DisableFormatting),
+            ContentType = "application/xml; charset=utf-8",
+            StatusCode = status,
+        };
     }
 }

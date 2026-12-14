@@ -38,6 +38,9 @@ namespace CommerceZuneNet
                 loggerFactory.AddDebug();
             });
 
+            // Song purchases look up song and album names on MusicBrainz, as the catalog does.
+            Zune.Net.Helpers.MusicBrainz.Initialize(env);
+
             app.UseStatusCodePages();
 
             if (env.IsDevelopment())

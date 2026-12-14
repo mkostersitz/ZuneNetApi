@@ -53,34 +53,43 @@ namespace Zune.Net.Helpers
 
         public static void AddDefaultAlbumRights(ref Album album)
         {
+            // Albums are sold for the songs' price, capped like the old store. Offer and
+            // instance ids are made from the album id (see MediaOffers), so the commerce
+            // service knows what is being bought.
+            int points = MediaOffers.AlbumPoints(album.Tracks?.Count ?? 0);
             album.Rights ??= new();
             album.Rights.Add(new()
             {
-                MediaInstanceId = "3b871100-1000-11db-89ca-0019b92a3936",
+                MediaInstanceId = MediaOffers.Encode(album.Id, MediaOfferKind.AlbumInstance).ToString(),
                 ProviderCode = "117767492:MP3_DOWNLOAD_UENC_256kb_075",
-                Price = 0,
-                CurrencyCode = "MPT",
+                Price = points,
+                DisplayPrice = points.ToString(),
+                CurrencyCode = MediaOffers.PointsCurrency,
                 LicenseType = "Download",
                 LicenseRight = MediaRightsEnum.AlbumPurchase,
                 AudioEncoding = AudioEncodingEnum.MP3,
-                OfferId = Guid.Parse("9534a201-2102-11db-89ca-0019b92a3936"),
+                OfferId = MediaOffers.Encode(album.Id, MediaOfferKind.AlbumPurchase),
             });
             album.Actionable = true;
         }
 
         public static void AddDefaultTrackRights(ref Track track)
         {
+            // The song's own purchase offer, priced in Microsoft Points. The Zune software reads
+            // it from https://catalog-ssl.zune.net/v3.2/{locale}/music/track/{id} before the
+            // purchase dialog, and sends offerId back to billing/purchaseasset.
             track.Rights ??= new();
             track.Rights.Add(new()
             {
-                MediaInstanceId = "3b871100-1000-11db-89ca-0019b92a3934",
+                MediaInstanceId = MediaOffers.Encode(track.Id, MediaOfferKind.TrackInstance).ToString(),
                 ProviderCode = "117767492:MP3_DOWNLOAD_UENC_256kb_075",
-                Price = 0,
-                CurrencyCode = "MPT",
+                Price = MediaOffers.TrackPoints,
+                DisplayPrice = MediaOffers.TrackPoints.ToString(),
+                CurrencyCode = MediaOffers.PointsCurrency,
                 LicenseType = "MP3 Purchase",
                 LicenseRight = MediaRightsEnum.Purchase,
                 AudioEncoding = AudioEncodingEnum.MP3,
-                OfferId = Guid.Parse("9534a201-2102-11db-89ca-0019b92a3934"),
+                OfferId = MediaOffers.Encode(track.Id, MediaOfferKind.TrackPurchase),
             });
             track.Rights.Add(new()
             {

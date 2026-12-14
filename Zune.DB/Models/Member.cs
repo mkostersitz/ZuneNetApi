@@ -89,6 +89,7 @@ namespace Zune.DB.Models
         public ContactDetails Contact { get; set; }
         public List<StoredCreditCard> CreditCards { get; set; }
         public List<PointsPurchase> PointsPurchases { get; set; }
+        public List<MediaPurchase> MediaPurchases { get; set; }
 
 
         public void SetFromSignInResponse(SignInResponse sir)
