@@ -1,6 +1,13 @@
-﻿using Atom.Xml;
+using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using Zune.DB.Models;
+using Zune.Net.Middleware;
 using System.Security.Cryptography;
 using System.Text;
 using Zune.DB;
@@ -43,10 +50,161 @@ namespace CommerceZuneNet.Controllers
         // Account > Billing in the Zune software lists the saved credit cards. Nothing is
         // stored here, so it gets an empty list instead of a 404.
         [HttpPost]
-        public ActionResult<GetCreditCardResponse> GetCreditCards()
+        public IActionResult GetCreditCards()
         {
-            return new GetCreditCardResponse();
+            this.TryGetAuthedMember(out var member);
+            var cards = new XElement(Ns + "CreditCards");
+            foreach (var card in member?.CreditCards ?? new List<StoredCreditCard>())
+            {
+                cards.Add(new XElement(Ns + "ZuneCreditCard",
+                    E("PaymentId", card.PaymentId),
+                    E("CardType", card.CardType),
+                    E("AccountHolderName", card.AccountHolderName),
+                    E("AccountNumber", "************" + (card.LastFourDigits ?? "0000")),
+                    E("ExpirationDate", card.ExpirationDate),
+                    new XElement(Ns + "Address",
+                        E("Street1", card.Street1),
+                        E("Street2", card.Street2),
+                        E("City", card.City),
+                        E("District", card.District),
+                        E("State", card.State),
+                        E("PostalCode", card.PostalCode)),
+                    E("PhoneNumber", card.PhoneNumber)));
+            }
+            return Xml(new XElement(Ns + "GetCreditCardResponse", cards));
         }
+
+        // Before adding a card the Zune software fetches a public key (GetKeyRequest with a
+        // KeyIdentifier) and encrypts the card number with it. CryptoAPI imports the key with
+        // CryptStringToBinary + CryptImportKey, so it is a base64 PUBLICKEYBLOB.
+        // The key lives only in memory: card numbers are never kept, so nothing needs it later.
+        static readonly RSA s_cardKey = RSA.Create(2048);
+
+        [HttpPost]
+        public IActionResult GetKey()
+        {
+            return Xml(new XElement(Ns + "GetKeyResponse",
+                new XElement(Ns + "KeyIdentifier", 1),
+                new XElement(Ns + "PublicKey", Convert.ToBase64String(PublicKeyBlob(s_cardKey)))));
+        }
+
+        // Adding a card: keep only what Account > Billing shows (type, holder, last four
+        // digits, expiry, billing address) and answer with a new payment instrument id.
+        // The card number and security code are discarded. Nothing is charged.
+        [HttpPost]
+        public Task<IActionResult> AddCreditCard() => AddCard("AddCreditCardResponse");
+
+        [HttpPost]
+        public Task<IActionResult> AddCreditCardEx() => AddCard("AddCreditCardExResponse");
+
+        [HttpPost]
+        public IActionResult ValidateCreditCard() => Xml(new XElement(Ns + "ValidateCreditCardResponse"));
+
+        [HttpPost]
+        public IActionResult ValidateCreditCardEx() => Xml(new XElement(Ns + "ValidateCreditCardExResponse"));
+
+        async Task<IActionResult> AddCard(string responseName)
+        {
+            string paymentId = Guid.NewGuid().ToString();
+            var cc = (await ReadBodyAsync())?.Descendants(Ns + "CreditCard").FirstOrDefault();
+            if (cc != null && this.TryGetAuthedMember(out var member) && member != null)
+            {
+                var address = cc.Element(Ns + "Address") ?? cc.Parent?.Element(Ns + "Address");
+                var card = new StoredCreditCard
+                {
+                    PaymentId = paymentId,
+                    CardType = Value(cc, "CardType"),
+                    AccountHolderName = Value(cc, "AccountHolderName"),
+                    ExpirationDate = Value(cc, "ExpirationDate"),
+                    LastFourDigits = LastFour(Value(cc, "AccountNumber")),
+                    Street1 = Value(address, "Street1"),
+                    Street2 = Value(address, "Street2"),
+                    City = Value(address, "City"),
+                    District = Value(address, "District"),
+                    State = Value(address, "State"),
+                    PostalCode = Value(address, "PostalCode"),
+                    PhoneNumber = Value(cc, "PhoneNumber") ?? Value(cc.Parent, "PhoneNumber"),
+                };
+                member.CreditCards ??= new List<StoredCreditCard>();
+                member.CreditCards.Add(card);
+                await _database.UpdateAsync(member.Id, member);
+            }
+            return Xml(new XElement(Ns + responseName, new XElement(Ns + "PaymentInstrumentID", paymentId)));
+        }
+
+        // The number arrives either in clear or encrypted with the GetKey key
+        // (CryptEncrypt output is little-endian, PKCS#1 v1.5). Only the last four digits
+        // are returned; everything else is dropped here.
+        static string LastFour(string accountNumber)
+        {
+            if (string.IsNullOrEmpty(accountNumber)) return null;
+            string digits = new string(accountNumber.Where(char.IsDigit).ToArray());
+            if (digits.Length >= 12 && digits.Length == accountNumber.Length)
+                return digits[^4..];
+            try
+            {
+                byte[] cipher = Convert.FromBase64String(accountNumber);
+                Array.Reverse(cipher);
+                byte[] plain = s_cardKey.Decrypt(cipher, RSAEncryptionPadding.Pkcs1);
+                string result = null;
+                foreach (var encoding in new[] { Encoding.Unicode, Encoding.UTF8 })
+                {
+                    string text = new string(encoding.GetString(plain).Where(char.IsDigit).ToArray());
+                    if (text.Length >= 4) { result = text[^4..]; break; }
+                }
+                Array.Clear(plain);
+                return result;
+            }
+            catch (Exception ex) when (ex is FormatException or CryptographicException) { }
+            return null;
+        }
+
+        static byte[] PublicKeyBlob(RSA rsa)
+        {
+            var p = rsa.ExportParameters(false);
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            w.Write((byte)0x06);              // PUBLICKEYBLOB
+            w.Write((byte)0x02);              // CUR_BLOB_VERSION
+            w.Write((ushort)0);
+            w.Write(0x0000a400);              // CALG_RSA_KEYX
+            w.Write(0x31415352);              // "RSA1"
+            w.Write(p.Modulus.Length * 8);
+            byte[] exp = new byte[4];
+            for (int i = 0; i < p.Exponent.Length; i++)
+                exp[i] = p.Exponent[p.Exponent.Length - 1 - i];
+            w.Write(exp);
+            byte[] modulus = (byte[])p.Modulus.Clone();
+            Array.Reverse(modulus);           // CryptoAPI blobs are little-endian
+            w.Write(modulus);
+            return ms.ToArray();
+        }
+
+        static readonly XNamespace Ns = Atom.Constants.ZUNE_COMMERCE_NAMESPACE;
+
+        static XElement E(string name, string value) => new(Ns + name, value ?? string.Empty);
+
+        static string Value(XElement parent, string name)
+        {
+            var v = parent?.Element(Ns + name)?.Value;
+            return string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+        }
+
+        async Task<XDocument> ReadBodyAsync()
+        {
+            Request.Body.Position = 0;
+            using var reader = new StreamReader(Request.Body, leaveOpen: true);
+            string body = await reader.ReadToEndAsync();
+            try { return string.IsNullOrWhiteSpace(body) ? null : XDocument.Parse(body.Trim()); }
+            catch (System.Xml.XmlException) { return null; }
+        }
+
+        static IActionResult Xml(XElement root) => new ContentResult
+        {
+            Content = root.ToString(SaveOptions.DisableFormatting),
+            ContentType = "application/xml; charset=utf-8",
+            StatusCode = 200,
+        };
 
         // Zune Pass offers: none can be bought any more.
         [HttpPost]
