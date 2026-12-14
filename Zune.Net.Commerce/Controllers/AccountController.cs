@@ -190,13 +190,15 @@ namespace CommerceZuneNet.Controllers
         [HttpPost]
         public ActionResult<BalancesResponse> Balances()
         {
+            // The member's own balance, which grows when a points bundle is bought.
+            this.TryGetAuthedMember(out var member);
             return new BalancesResponse
             {
                 Balances = new()
                 {
-                    PointsBalance = 8000,
-                    SongCreditBalance = 0,
-                    SongCreditRenewalDate = null
+                    PointsBalance = member?.PointsBalance ?? 0,
+                    SongCreditBalance = member?.SongCreditBalance ?? 0,
+                    SongCreditRenewalDate = member?.SongCreditRenewalDate
                 }
             };
         }

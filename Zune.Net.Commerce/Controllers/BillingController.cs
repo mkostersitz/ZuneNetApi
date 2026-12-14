@@ -1,4 +1,4 @@
-using Atom.Xml;
+﻿using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
 using System;
 using System.Collections.Generic;
@@ -27,9 +27,9 @@ namespace CommerceZuneNet.Controllers
         }
 
         [HttpPost]
-        public ActionResult<Feed> PurchaseHistory()
+        public ActionResult<Feed> PurchaseHistory([FromQuery] string mediaTypeOrCategory = null)
         {
-            return new Feed
+            var feed = new Feed
             {
                 Entries =
                 {
@@ -45,6 +45,26 @@ namespace CommerceZuneNet.Controllers
                     }
                 }
             };
+
+            // The Zune software asks for one media type at a time (Track, Video, Movie...).
+            // Points bundles are not media, so they are listed only when no type is given
+            // or "PointsBundle" is asked for.
+            bool wantsPoints = string.IsNullOrEmpty(mediaTypeOrCategory)
+                || mediaTypeOrCategory.Equals("PointsBundle", StringComparison.OrdinalIgnoreCase);
+            if (wantsPoints && this.TryGetAuthedMember(out var member) && member?.PointsPurchases != null)
+            {
+                foreach (var p in member.PointsPurchases.OrderByDescending(p => p.PurchaseDate))
+                {
+                    feed.Entries.Add(new Entry
+                    {
+                        Id = p.TransactionId,
+                        Title = $"{p.Points} Microsoft Points",
+                        Content = $"Bought {p.Points} Microsoft Points ({p.PriceText}, simulated)",
+                        Updated = p.PurchaseDate,
+                    });
+                }
+            }
+            return feed;
         }
 
         // Account > Billing in the Zune software lists the saved credit cards. Nothing is
@@ -229,33 +249,81 @@ namespace CommerceZuneNet.Controllers
             return new EnumerateSubscriptionsResponse();
         }
 
+        // The points bundles on sale. The Zune software reads OfferId as a number (a GUID
+        // came back as its leading digits), so the ids are the bundle sizes. Prices follow
+        // the old US rate of 80 points to the dollar.
+        static readonly (int Points, int Dollars, int Cents)[] s_pointsBundles =
+        {
+            (400, 5, 0),
+            (800, 10, 0),
+            (1600, 20, 0),
+            (4000, 50, 0),
+            (6000, 75, 0),
+        };
+
+        static string PriceText(int dollars, int cents) => $"${dollars}.{cents:00}";
+
         [HttpPost]
         public ActionResult<EnumeratePointsBundlesResponse> EnumeratePointsBundles()
         {
-            var id = Guid.NewGuid().ToString();
             return new EnumeratePointsBundlesResponse
             {
-                PointsBundleOffers = new()
+                PointsBundleOffers = s_pointsBundles.Select(b => new PointsBundleOffer
                 {
-                    new()
-                    {
-                        OfferId = id,
-                        OfferName = "Some streaming service",
-                        IsTrial = false,
-                        WholePrice = 800,
-                        FractionalPrice = 10,
-                        NumPoints = 800,
-                        PriceText = "800pt",
-                        TaxType = "VAT",
-                        UserIsSubscribed = false,
+                    OfferId = b.Points.ToString(),
+                    OfferName = $"{b.Points} Microsoft Points",
+                    IsTrial = false,
+                    WholePrice = b.Dollars,
+                    FractionalPrice = b.Cents,
+                    NumPoints = b.Points,
+                    PriceText = PriceText(b.Dollars, b.Cents),
+                    TaxType = "VAT",
+                    UserIsSubscribed = false,
 
-                        Media = id,
-                        PromoPoints = 900,
-                        Subscription = false,
-                        Trial = false,
-                    }
-                }
+                    Media = b.Points.ToString(),
+                    PromoPoints = 0,
+                    Subscription = false,
+                    Trial = false,
+                }).ToList()
             };
+        }
+
+        // Buying a points bundle (BillingPurchaseRequest with Offer/OfferID and
+        // PaymentInfo/PaymentInstrumentID from the add-card wizard). The purchase is
+        // simulated: nothing is charged anywhere, the points are added to the member's
+        // balance and the purchase is recorded for purchase history.
+        [HttpPost]
+        public async Task<IActionResult> PurchasePointsBundle()
+        {
+            if (!this.TryGetAuthedMember(out var member) || member == null)
+                return Unauthorized();
+
+            var body = await ReadBodyAsync();
+            string offerId = body?.Descendants(Ns + "OfferID").FirstOrDefault()?.Value?.Trim();
+            var bundle = s_pointsBundles.FirstOrDefault(b => b.Points.ToString() == offerId);
+            if (bundle.Points == 0)
+                return BadRequest();
+
+            var purchase = new PointsPurchase
+            {
+                TransactionId = Guid.NewGuid().ToString(),
+                OfferId = offerId,
+                Points = bundle.Points,
+                PriceText = PriceText(bundle.Dollars, bundle.Cents),
+                PaymentInstrumentId = body.Descendants(Ns + "PaymentInstrumentID").FirstOrDefault()?.Value?.Trim(),
+                PurchaseDate = DateTime.UtcNow,
+            };
+            member.PointsBalance += bundle.Points;
+            member.PointsPurchases ??= new List<PointsPurchase>();
+            member.PointsPurchases.Add(purchase);
+            await _database.UpdateAsync(member.Id, member);
+
+            // ZuneService.dll looks for a "billingPurchaseResponse" element.
+            return Xml(new XElement(Ns + "billingPurchaseResponse",
+                E("TransactionID", purchase.TransactionId),
+                new XElement(Ns + "Balances",
+                    E("PointsBalance", member.PointsBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    E("SongCreditBalance", member.SongCreditBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
         }
     }
 }
