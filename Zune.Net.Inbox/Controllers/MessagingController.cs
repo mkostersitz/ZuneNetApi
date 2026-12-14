@@ -227,8 +227,11 @@ namespace Zune.Net.Inbox.Controllers
             return Ok(details);
         }
 
-        // The client posts READ, ACCEPT or REJECT (text/plain) to a message.
+        // The client sends READ, ACCEPT or REJECT (text/plain) to a message.
+        // The client sends these with PUT (seen in the logs); POST is accepted too.
+        [HttpPut("inbox/details/{id}")]
         [HttpPost("inbox/details/{id}")]
+        [HttpPut("inbox/{id:guid}")]
         [HttpPost("inbox/{id:guid}")]
         public async Task<IActionResult> Act(string zuneTag, string id)
         {

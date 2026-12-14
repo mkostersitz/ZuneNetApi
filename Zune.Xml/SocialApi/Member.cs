@@ -29,11 +29,12 @@ namespace Zune.Xml.SocialApi
         public string Location { get; set; }
 
         [XmlArray("images", Namespace = Constants.ZUNE_PROFILES_NAMESPACE)]
-        [XmlArrayItem(ElementName = "link", Namespace = Constants.ATOM_NAMESPACE)]
+        // The real service put these links in the profiles namespace, not Atom's.
+        [XmlArrayItem(ElementName = "link", Namespace = Constants.ZUNE_PROFILES_NAMESPACE)]
         public List<Link> Images { get; set; } = new List<Link>();
 
         [XmlArray("playlists", Namespace = Constants.ZUNE_PROFILES_NAMESPACE)]
-        [XmlArrayItem(ElementName = "link")]
+        [XmlArrayItem(ElementName = "link", Namespace = Constants.ZUNE_PROFILES_NAMESPACE)]
         public List<Link> Playlists { get; set; } = new List<Link>();
     }
 }

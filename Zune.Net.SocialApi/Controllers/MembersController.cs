@@ -62,6 +62,40 @@ namespace Zune.SocialApi.Controllers
             return Redirect(tile);
         }
 
+        // The profile background. None is stored yet, so send the default tile.
+        [HttpGet("{zuneTag}/background")]
+        public async Task<IActionResult> Background(string zuneTag)
+        {
+            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            if (member == null)
+                return NotFound();
+            return Redirect(string.IsNullOrEmpty(member.Background)
+                ? "http://tiles.zune.net/tiles/avatar/default.jpg"
+                : member.Background);
+        }
+
+        // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks. Play
+        // history isn't collected yet, so these are empty feeds.
+        [HttpGet("{zuneTag}/playlists/{playlist}")]
+        public async Task<ActionResult<Feed>> Playlist(string zuneTag, string playlist)
+        {
+            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            if (member == null)
+                return NotFound();
+
+            string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
+            return new Feed
+            {
+                Namespace = Constants.ZUNE_PROFILES_NAMESPACE,
+                Links = { new Link(requestUrl) },
+                Updated = DateTime.UtcNow,
+                Title = playlist,
+                Id = "urn:uuid:" + member.Id,
+                Author = new Author { Name = member.ZuneTag, Url = member.GetUrl() },
+                Rights = "Copyright (c) Microsoft Corporation.  All rights reserved."
+            };
+        }
+
         [HttpGet("{zuneTag}/friends")]
         public async Task<ActionResult<Feed<Member>>> Friends(string zuneTag)
         {
