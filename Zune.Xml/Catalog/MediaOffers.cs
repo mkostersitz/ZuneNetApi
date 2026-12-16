@@ -12,6 +12,7 @@ namespace Zune.Xml.Catalog
         AlbumPurchase = 2,
         TrackInstance = 3,
         AlbumInstance = 4,
+        TrackPreview = 5,
     }
 
     /// <summary>
@@ -73,7 +74,7 @@ namespace Zune.Xml.Catalog
 
             var b = id.ToByteArray();
             int k = b[7] >> 4;
-            if (k < (int)MediaOfferKind.TrackPurchase || k > (int)MediaOfferKind.AlbumInstance)
+            if (k < (int)MediaOfferKind.TrackPurchase || k > (int)MediaOfferKind.TrackPreview)
                 return false;
             b[7] = (byte)((b[7] & 0x0F) | 0x40);
             for (int i = 0; i < b.Length; i++)

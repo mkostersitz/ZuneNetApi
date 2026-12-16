@@ -30,18 +30,28 @@ namespace Zune.Net.Helpers
         public static void AddDefaultRights<T>(ref T media) where T : Media
         {
             media.Rights ??= new();
-            media.Rights.Add(new()
+            // Zune's native catalog reader (ZuneService.dll) knows only these licenseRight
+            // values for music: Preview, PreviewStream, Stream, Subscription, Purchase,
+            // PurchaseStream, SubscriptionFree, AlbumPurchase, TransferToPortableDevice,
+            // Rent, RentStream, SeasonPurchase and SeasonPurchaseStream. Any other value,
+            // such as "Download", makes it throw away the whole rights list, so a preview
+            // fails with 0xC00D0033 and the player hangs at "Opening". Songs and albums
+            // therefore never get the Download right.
+            if (media is not Track && media is not Album)
             {
-                MediaInstanceId = "3b871100-1000-11db-89ca-0019b92a3933",
-                ProviderCode = "117767492:MP3_DOWNLOAD_UENC_256kb_075",
-                Price = 0,
-                CurrencyCode = null,
-                LicenseType = "Download",
-                LicenseRight = MediaRightsEnum.Download,
-                AudioEncoding = AudioEncodingEnum.MP3,
-                OfferId = Guid.Parse("9534a201-2102-11db-89ca-0019b92a3933"),
-                FileSize = 500
-            });
+                media.Rights.Add(new()
+                {
+                    MediaInstanceId = "3b871100-1000-11db-89ca-0019b92a3933",
+                    ProviderCode = "117767492:MP3_DOWNLOAD_UENC_256kb_075",
+                    Price = 0,
+                    CurrencyCode = null,
+                    LicenseType = "Download",
+                    LicenseRight = MediaRightsEnum.Download,
+                    AudioEncoding = AudioEncodingEnum.MP3,
+                    OfferId = Guid.Parse("9534a201-2102-11db-89ca-0019b92a3933"),
+                    FileSize = 500
+                });
+            }
 
             if (media is Album album)
                 AddDefaultAlbumRights(ref album);
@@ -91,16 +101,21 @@ namespace Zune.Net.Helpers
                 AudioEncoding = AudioEncodingEnum.MP3,
                 OfferId = MediaOffers.Encode(track.Id, MediaOfferKind.TrackPurchase),
             });
+            // The preview. The Zune software plays it by sending this mediaInstanceId to
+            // commerce asset/location (LicenseRight Preview), which answers with a URL. The id
+            // carries the song's MusicBrainz id (MediaOffers), so commerce knows which song.
+            // The shell only offers Preview for WMA, so the right says WMA even though the
+            // audio served is MP3.
             track.Rights.Add(new()
             {
-                MediaInstanceId = "3b871100-1000-11db-89ca-0019b92a3935",
+                MediaInstanceId = MediaOffers.Encode(track.Id, MediaOfferKind.TrackPreview).ToString(),
                 ProviderCode = "117767492:MP3_DOWNLOAD_UENC_256kb_075",
                 Price = 0,
                 CurrencyCode = "MPT",
                 LicenseType = "WMA Preview",
                 LicenseRight = MediaRightsEnum.Preview,
                 AudioEncoding = AudioEncodingEnum.WMA,
-                OfferId = Guid.Parse("9534a201-2102-11db-89ca-0019b92a3935"),
+                OfferId = MediaOffers.Encode(track.Id, MediaOfferKind.TrackPreview),
             });
         }
     }
