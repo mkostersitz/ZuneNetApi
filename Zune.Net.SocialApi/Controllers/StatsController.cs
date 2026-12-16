@@ -41,7 +41,9 @@ namespace Zune.SocialApi.Controllers
         // Recommendations aren't computed; answer with an empty feed instead of a 404.
         [HttpGet("/v4.0/{locale}/members/{id}/recommendations/{kind}")]
         [HttpGet("/v4.0/members/{id}/recommendations/{kind}")]
-        public IActionResult Recommendations(string kind)
+        public IActionResult Recommendations(string kind) => EmptyFeed(kind);
+
+        internal IActionResult EmptyFeed(string kind)
         {
             string xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
                 "<a:feed xmlns:a=\"http://www.w3.org/2005/Atom\">" +
