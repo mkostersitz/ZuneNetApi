@@ -223,19 +223,30 @@ It offers no AES. Current OpenSSL builds ship without RC4 and 3DES, so a server
 for the player needs a TLS stack that still has them. Without SNI, the player's
 connections land on the default `server` block, not the `login.live.com` one.
 
+### Certificate check (*confirmed*)
+
+On HomeServer, an nginx stream listener on port 443 uses `ssl_preread` to send
+connections without SNI to an nginx 1.10.3 / OpenSSL 1.0.1t front end. That
+front end speaks TLS 1.0 with `DES-CBC3-SHA`, `RC4-SHA` and `RC4-MD5`, and
+serves a self-signed SHA-1 certificate for `CN=login.live.com`. Replaying the
+player's captured hello gets a TLS 1.0 ServerHello back.
+
+The player completed the handshake twice at start-up, then closed each
+connection without sending a request. It checks the certificate after the
+handshake and rejects one that doesn't chain to a root it trusts. A server
+certificate alone cannot make it sign in.
+
 ## Next steps
 
-1. **Serve a TLS stack the player can use**, with `DES-CBC3-SHA` or `RC4-SHA`,
-   for connections without SNI. Then test whether the player accepts a SHA-1
-   self-signed certificate. A POST to `/RST2.srf` means it doesn't check
-   certificates; a handshake that stops after the certificate means it does.
-2. If certificates are checked: look at the Zune HD 4.5 kernel exploit
+1. Getting a certificate the player trusts takes a change on the player, either
+   our CA in its root store or `http://` endpoints in its registry. Both need
+   code running on the player.
+2. Look at the Zune HD 4.5 kernel exploit
    (Zuneslayer) to rewrite `HKLM\SOFTWARE\Microsoft\Zune\Marketplace` to
    `http://` URLs, and test whether it survives a reboot.
 
 ## Open questions
 
-- Whether the player checks the certificate chain and host name at all
-  (`znet_serv.dll` / `xhttpdll.dll` certificate flags not traced yet).
+- Whether the player also checks the host name, or only the chain.
 - Whether "not available" comes from not being signed in.
 - Whether registry changes persist across reboots.
