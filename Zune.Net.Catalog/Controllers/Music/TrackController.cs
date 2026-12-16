@@ -48,7 +48,7 @@ namespace Zune.Net.Catalog.Controllers.Music
             if (track == null)
                 return NotFound();
 
-            string url = await Deezer.FindPreviewUrl(track.PrimaryArtist?.Title, track.Title, track.Album?.Title);
+            string url = await Deezer.FindPreviewUrl(track.PrimaryArtist?.Title, track.Title?.Value, track.Album?.Title);
             if (url == null)
                 return NotFound();
 
