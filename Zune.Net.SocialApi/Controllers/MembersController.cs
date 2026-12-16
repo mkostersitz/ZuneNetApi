@@ -166,6 +166,20 @@ namespace Zune.SocialApi.Controllers
                 ? new System.Collections.Generic.List<DB.Models.PlayRecord>()
                 : await _database.GetPlaysAsync(member.Id, 2000);
 
+            // Plays reported before songs were looked up have only the song's id. Fill in a
+            // few of the most recent ones per request; each costs a MusicBrainz lookup.
+            var missing = plays.Where(p => string.IsNullOrEmpty(p.Title) && p.MediaId != Guid.Empty)
+                .Select(p => p.MediaId).Distinct().Take(8).ToList();
+            foreach (var mediaId in missing)
+            {
+                var info = await PlayDetails.LookupAsync(mediaId);
+                if (info == null)
+                    continue;
+                await _database.SetPlayDetailsAsync(mediaId, info.Title, info.Artist, info.ArtistId, info.Album, info.AlbumId);
+                foreach (var p in plays.Where(p => p.MediaId == mediaId))
+                    info.ApplyTo(p);
+            }
+
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
             sb.Append("<a:feed xmlns:a=\"http://www.w3.org/2005/Atom\" xmlns=\"http://schemas.zune.net/profiles/2008/01\" xmlns:c=\"http://schemas.zune.net/catalog/music/2007/10\">");

@@ -82,6 +82,10 @@ namespace Zune.SocialApi.Controllers
                 return Ok();
             }
 
+            // Reports name only the song's id; look up its title, artist and album.
+            foreach (var p in plays.Where(p => p.ActionType == "trackPlay" && string.IsNullOrEmpty(p.Title)))
+                (await PlayDetails.LookupAsync(p.MediaId))?.ApplyTo(p);
+
             await _database.AddPlaysAsync(member.Id, plays);
             _logger.LogInformation("Usage report: stored {Count} actions ({Plays} track plays)",
                 plays.Count, plays.Count(p => p.ActionType == "trackPlay"));
