@@ -474,6 +474,37 @@ namespace CommerceZuneNet.Controllers
                     E("SongCreditBalance", member.SongCreditBalance.ToString(System.Globalization.CultureInfo.InvariantCulture)))));
         }
 
+        // Before the purchase dialog offers a song, ZuneService.dll asks which of the selected
+        // items were bought before: AcquisitionInfoRequest with one AcquisitionInfoInput per
+        // item, holding the InstanceID (mediaInstanceId) of the item's Purchase right. A 404
+        // here makes the dialog say "None of the selected items is available for purchase".
+        // The client reads AcquisitionInfoResponse/AcquisitionInfoOutputs/AcquisitionInfoOutput;
+        // only songs this account already owns are listed, so everything else can be bought.
+        [HttpPost]
+        public async Task<IActionResult> VerifyPastPurchase()
+        {
+            this.TryGetAuthedMember(out var member);
+            var body = await ReadBodyAsync();
+            var owned = (member?.MediaPurchases ?? new List<MediaPurchase>())
+                .GroupBy(p => p.TrackId).ToDictionary(g => g.Key, g => g.First());
+
+            var outputs = new XElement(Ns + "AcquisitionInfoOutputs");
+            foreach (var input in body?.Descendants(Ns + "AcquisitionInfoInput") ?? Enumerable.Empty<XElement>())
+            {
+                string instanceId = input.Element(Ns + "InstanceID")?.Value?.Trim();
+                if (!MediaOffers.TryDecode(instanceId, out var mediaId, out var kind) || kind != MediaOfferKind.TrackInstance)
+                    continue;
+                if (!owned.TryGetValue(mediaId, out var purchase))
+                    continue;
+                outputs.Add(new XElement(Ns + "AcquisitionInfoOutput",
+                    E("InstanceID", instanceId),
+                    E("OfferID", purchase.OfferId),
+                    E("LicenseRight", "Purchase"),
+                    E("IsDownloadable", "true")));
+            }
+            return Xml(new XElement(Ns + "AcquisitionInfoResponse", outputs));
+        }
+
         static MediaPurchase FromTrack(Zune.Xml.Catalog.Track track, Guid trackId, string offerId, string transactionId, DateTime when) => new()
         {
             TransactionId = transactionId,

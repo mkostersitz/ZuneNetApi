@@ -29,6 +29,14 @@ audio file or license is delivered yet.
    `billing/enumeratepointsbundles`. If the total is more than the balance, the dialog
    offers the smallest points bundle that covers it instead of buying.
 
+2b. **Past purchases.** `POST commerce.zune.net/{locale}/billing/verifypastpurchase`
+   (form-encoded content type, XML body) with `AcquisitionInfoRequest` /
+   `AcquisitionInfoInputs` / `AcquisitionInfoInput` / `InstanceID` = the Purchase right's
+   `mediaInstanceId`. The client reads `AcquisitionInfoResponse/AcquisitionInfoOutputs/AcquisitionInfoOutput`.
+   If this call fails, the dialog says "None of the selected items is available for
+   purchase". ZuneNetApi lists only the songs the account already owns (InstanceID, OfferID,
+   LicenseRight, IsDownloadable). The field names are a guess from the client's strings.
+
 3. **Purchase.** `POST https://commerce.zune.net/{locale}/billing/purchaseasset`:
 
    ```xml
