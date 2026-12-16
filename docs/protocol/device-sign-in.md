@@ -236,6 +236,9 @@ connection without sending a request. It checks the certificate after the
 handshake and rejects one that doesn't chain to a root it trusts. A server
 certificate alone cannot make it sign in.
 
+The test setup was removed afterwards. Its files and the steps to bring it back are in
+[zune-hd-legacy-tls](zune-hd-legacy-tls/README.md).
+
 ## Next steps
 
 1. Getting a certificate the player trusts takes a change on the player, either
