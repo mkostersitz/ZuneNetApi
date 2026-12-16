@@ -155,6 +155,28 @@ The device registry is RAM-based (no hive settings); `WriteRegistryToOEM` and
 `ReadRegistryFromOEM` are in `NK`, so the OEM layer may save it to flash.
 Whether a registry change survives a reboot is unknown.
 
+## Marketplace browsing on the player (*confirmed*)
+
+On 2026-12-16 a Zune HD (firmware 4.5) on the home Wi-Fi browsed Marketplace
+through this server, with the LAN's Pi-hole answering the `*.zune.net` hosts
+with the server's address. It looked up `dns.msftncsi.com` and then
+`catalog.zune.net`, and requested, all over plain HTTP:
+
+- `catalog.zune.net/v3.0/en-US/music/chart/zune/tracks?chunkSize=10`
+- `catalog.zune.net/v3.0/en-US/music/featured/albums`
+- `catalog.zune.net/v3.0/en-US/music/artist/{id}`, `.../music/album/{id}`
+- `image.catalog.zune.net/v3.0/en-US/music/album/{albumId}/primaryImage?width=240&height=240&resize=true`
+- `image.catalog.zune.net/v3.0/en-US/music/artist/{artistId}/deviceBackgroundImage?width=480&resize=true&contenttype=image/jpeg`
+
+The two image paths differ from the desktop's (`image/{imageId}`) and
+returned 404 until `ImageController` answered them (album art goes through the
+same lookup as `image/{id}`, since the album's image id is the album id). Art
+still comes back 404 for albums the Cover Art Archive has no picture of, as on
+the PC.
+
+The Zune HD only joins 2.4 GHz 802.11b/g networks; before it joined, the
+Pi-hole saw no queries from it at all.
+
 ## Next steps
 
 1. **Test on a player whether it checks certificates.** Point router DNS for
