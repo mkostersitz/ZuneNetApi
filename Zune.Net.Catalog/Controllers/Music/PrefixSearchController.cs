@@ -19,7 +19,7 @@ namespace Zune.Net.Catalog.Controllers.Music
     /// See docs/protocol/catalog-artist.md.
     /// </summary>
     [Produces(Atom.Constants.ATOM_MIMETYPE)]
-    public class PrefixSearchController : Controller
+    public class PrefixSearchController(Microsoft.Extensions.Logging.ILogger<PrefixSearchController> logger) : Controller
     {
         internal const string RewrittenPath = "/music/prefixsearch";
         private const int MaxHints = 10;
@@ -36,8 +36,10 @@ namespace Zune.Net.Catalog.Controllers.Music
                 Updated = updated,
             };
 
+            // One letter matches half of MusicBrainz and costs a request on every first keystroke;
+            // MusicBrainz allows about one request a second, so wait for a second letter.
             prefix = prefix?.Trim();
-            if (string.IsNullOrEmpty(prefix))
+            if (string.IsNullOrEmpty(prefix) || prefix.Length < 2)
                 return feed;
 
             try
@@ -47,11 +49,14 @@ namespace Zune.Net.Catalog.Controllers.Music
                 var query = $"artist:{escaped}* OR alias:{escaped}* OR artist:\"{prefix.Replace("\"", "")}\"";
                 var results = await MusicBrainz._query.FindArtistsAsync(query, limit: MaxHints);
                 feed.Entries = results.Results
+                    // Skip MusicBrainz's placeholder artists such as [unknown] and [no artist]
+                    .Where(r => !(r.Item.Name ?? "").StartsWith('['))
                     .Select(r => MusicBrainz.MBArtistToArtist(r.Item, updated: updated))
                     .ToList();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, ex, "Prefix search for {Prefix} failed", prefix);
                 // A hint list that can't be filled is just empty: never an error for the search box.
             }
 

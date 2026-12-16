@@ -64,6 +64,27 @@ The review comes from AllMusic when Wikidata maps the album to an AllMusic id. W
 doesn't, or AllMusic fails, the answer is an album entry without a `review` element
 (it used to be 400 or 404).
 
+## Picking an artist by typing (Picks tab, search box)
+
+The artist box on the Picks tab (Smart DJ) and the search box send every keystroke as a
+prefix search to the catalog root (ZuneShell `CatalogPrefixSearchQueryHelper`):
+
+    GET /v3.2/{locale}/?prefix=Kis&includeZuneRadioArtists=true&clientType=PC/Windows
+
+The search box sends `includeTracks`, `includeAlbums`, `includeArtists` (and video, TV,
+podcast and app flags when those features are on) instead of `includeZuneRadioArtists`.
+The client builds its hint list from each entry's title (`ZuneUI.SearchHintHelper` reads
+`Title` and drops duplicates), so an artist feed is enough.
+
+The catalog's `/` is also the HTML landing page, which is what these requests used to get,
+so no hint ever showed and no artist could be picked. Startup now rewrites `/?prefix=` to
+`PrefixSearchController`, which answers with up to 10 MusicBrainz artists whose name or
+alias starts with the prefix (one-letter prefixes get an empty feed, to spare MusicBrainz's
+one-request-a-second limit). Only artists are returned, also for the search box.
+
+The marketplace home also asks for `music/chart/zune/musicVideos` and
+`music/chart/zune/playlists`; both are empty feeds now (they were 404).
+
 ## Not handled
 
 - Albums and songs from the collection may also carry Microsoft ids. No v3.0 album or track
