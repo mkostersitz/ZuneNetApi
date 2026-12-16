@@ -1,0 +1,101 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using Zune.Xml.Catalog;
+
+namespace CommerceZuneNet.Controllers
+{
+    /// <summary>
+    /// commerce.zune.net/v2/{lang}/asset/...: where the Zune software asks where to get
+    /// media. A marketplace preview opens vnd.ms.zunecp://CP/?...&amp;TrackID={id}; the
+    /// software reads the song's rights from catalog-ssl, takes the Preview right's
+    /// mediaInstanceId and posts a LocationRequest here. ZuneService.dll reads
+    /// LocationResponse/LocationOutputs/LocationOutput with InstanceID, OfferID, KeyID,
+    /// DownloadUrl, DownloadAcknowledgementUrl, License, LicenseRight, IsDownloadable and
+    /// IsLicenseAvailable, then plays DownloadUrl.
+    /// </summary>
+    [Route("/{version}/{language}/asset/{action}")]
+    [Route("/{language}/asset/{action}")]
+    [ApiController]
+    public class AssetController : ControllerBase
+    {
+        static readonly XNamespace C = "http://schemas.zune.net/commerce/2009/01";
+        private readonly ILogger<AssetController> _logger;
+
+        public AssetController(ILogger<AssetController> logger)
+        {
+            _logger = logger;
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> Location(string language)
+        {
+            string body = await new StreamReader(Request.Body, Encoding.UTF8).ReadToEndAsync();
+            _logger.LogInformation("asset/location: {Body}", body.Length > 4000 ? body[..4000] : body);
+
+            var outputs = new XElement(C + "LocationOutputs");
+            XDocument doc;
+            try
+            {
+                doc = XDocument.Parse(body);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "asset/location: could not parse the request");
+                return BadRequest();
+            }
+
+            foreach (var input in doc.Descendants().Where(e => e.Name.LocalName == "LocationInput"))
+            {
+                string instanceId = input.Elements().FirstOrDefault(e => e.Name.LocalName == "InstanceID")?.Value?.Trim();
+                string right = input.Elements().FirstOrDefault(e => e.Name.LocalName == "LicenseRight")?.Value?.Trim();
+
+                if (!MediaOffers.TryDecode(instanceId, out var mbid, out var kind) || kind != MediaOfferKind.TrackPreview)
+                {
+                    // Downloads of bought songs aren't served yet.
+                    _logger.LogWarning("asset/location: no media for instance {Instance} ({Right})", instanceId, right);
+                    continue;
+                }
+
+                string locale = string.IsNullOrEmpty(language) ? "en-US" : language;
+                string url = $"http://catalog.zune.net/v3.2/{locale}/music/track/{mbid}/preview.mp3";
+                outputs.Add(new XElement(C + "LocationOutput",
+                    new XElement(C + "InstanceID", instanceId),
+                    new XElement(C + "OfferID", MediaOffers.Encode(mbid, MediaOfferKind.TrackPreview)),
+                    new XElement(C + "KeyID", ""),
+                    new XElement(C + "DownloadUrl", url),
+                    new XElement(C + "DownloadAcknowledgementUrl", ""),
+                    new XElement(C + "License", ""),
+                    new XElement(C + "LicenseRight", string.IsNullOrEmpty(right) ? "Preview" : right),
+                    new XElement(C + "IsDownloadable", "true"),
+                    new XElement(C + "IsLicenseAvailable", "false")));
+                _logger.LogInformation("asset/location: preview of {Track} at {Url}", mbid, url);
+            }
+
+            var response = new XDocument(new XDeclaration("1.0", "utf-8", null),
+                new XElement(C + "LocationResponse", outputs));
+            return Content(response.Declaration + response.ToString(SaveOptions.DisableFormatting),
+                "application/xml; charset=utf-8", Encoding.UTF8);
+        }
+
+        // Reports while a stream plays. Answer with a token and how long to wait before the
+        // next report, the fields ZuneService.dll reads.
+        [HttpPost]
+        public async Task<IActionResult> StreamingReport()
+        {
+            string body = await new StreamReader(Request.Body, Encoding.UTF8).ReadToEndAsync();
+            _logger.LogInformation("asset/streamingReport: {Body}", body.Length > 2000 ? body[..2000] : body);
+            var response = new XElement(C + "StreamingReportResponse",
+                new XElement(C + "StreamingToken", Guid.NewGuid()),
+                new XElement(C + "SecondsBeforeNextReport", 600),
+                new XElement(C + "ConsecutiveNonResponsesAllowed", 100));
+            return Content("<?xml version=\"1.0\" encoding=\"utf-8\"?>" + response.ToString(SaveOptions.DisableFormatting),
+                "application/xml; charset=utf-8", Encoding.UTF8);
+        }
+    }
+}

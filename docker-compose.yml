@@ -233,12 +233,12 @@ services:
     ports:
       - "8077:8080"
     labels:
-      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`) || Host(`comments.${DOMAIN_ROOT}`)"
+      - "traefik.http.routers.socialapi.rule=Host(`socialapi.${DOMAIN_ROOT}`) || Host(`comments.${DOMAIN_ROOT}`) || Host(`stats.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.rule=Host(`socialapi-ssl.${DOMAIN_ROOT}`)"
       - "traefik.http.routers.socialapi-ssl.tls.certresolver=letsencrypt"
       - "traefik.http.routers.socialapi-ssl.entrypoints=websecure"
       
-      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`) || Host(`comments.zune.net`)"
+      - "traefik.http.routers.socialapi-og.rule=Host(`socialapi.zune.net`) || Host(`comments.zune.net`) || Host(`stats.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.rule=Host(`socialapi-ssl.zune.net`)"
       - "traefik.http.routers.socialapi-ssl-og.entrypoints=websecure"
     environment:

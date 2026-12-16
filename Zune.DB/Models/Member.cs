@@ -89,6 +89,7 @@ namespace Zune.DB.Models
         public ContactDetails Contact { get; set; }
         public List<StoredCreditCard> CreditCards { get; set; }
         public List<PointsPurchase> PointsPurchases { get; set; }
+        public List<MediaPurchase> MediaPurchases { get; set; }
 
 
         public void SetFromSignInResponse(SignInResponse sir)
@@ -149,7 +150,9 @@ namespace Zune.DB.Models
                     Lightweight = Lightweight,
                     UserReadID = UserReadID,
                     UserWriteID = UserWriteID,
-                    UsageCollectionAllowed = UsageCollectionAllowed,
+                    // Always on: without it the Zune software never reports plays, and
+                    // friends' recently played lists and play counts stay empty.
+                    UsageCollectionAllowed = true,
                 },
                 Balances = new Balances
                 {
@@ -190,36 +193,48 @@ namespace Zune.DB.Models
 
         public Xml.SocialApi.Member GetXmlMember()
         {
+            // Shaped like the real socialapi.zune.net member entry (archived responses): the
+            // Zune software shows "Profile is unavailable" when parts of it are missing.
+            string locale = string.IsNullOrEmpty(Locale) ? "en-US" : Locale;
+            string self = $"http://socialapi.zune.net/{locale}/members/{Id}";
+            string tag = Uri.EscapeDataString(ZuneTag ?? string.Empty);
+            DateTime updated = Updated == default ? DateTime.UtcNow : Updated;
             return new Xml.SocialApi.Member
             {
-                Id = Id.ToString(),
+                Id = "urn:uuid:" + Id,
                 ZuneTag = ZuneTag,
                 PlayCount = PlayCount,
-                DisplayName = DisplayName,
-                Status = Status,
-                Bio = Bio,
-                Location = Location,
+                DisplayName = DisplayName ?? string.Empty,
+                Status = Status ?? string.Empty,
+                Bio = Bio ?? string.Empty,
+                Location = Location ?? string.Empty,
                 Images =
                 {
-                    new Link(UserTile, "enclosure")
+                    new Link(string.IsNullOrEmpty(UserTile) ? $"http://socialapi.zune.net/{locale}/members/{tag}/usertile" : UserTile, "enclosure", null)
                     {
                         Title = "usertile"
                     },
-                    new Link(Background, "enclosure")
+                    new Link(string.IsNullOrEmpty(Background) ? $"http://socialapi.zune.net/{locale}/members/{tag}/background" : Background, "enclosure", null)
                     {
                         Title = "background"
                     },
                 },
-                Playlists = Playlists?.ToList(),
+                Playlists =
+                {
+                    new Link($"{self}/playlists/BuiltIn-RecentTracks", "related", null) { Title = "BuiltIn-RecentTracks", Updated = updated },
+                    new Link($"{self}/playlists/BuiltIn-MostPlayedArtists", "related", null) { Title = "BuiltIn-MostPlayedArtists", Updated = updated },
+                    new Link($"{self}/playlists/BuiltIn-FavoriteTracks", "related", null) { Title = "BuiltIn-FavoriteTracks", Updated = updated },
+                },
                 Links =
                 {
-                    new Link($"https://socialapi.zune.net/{Locale}/members/{ZuneTag}"),
-                    new Link($"https://socialapi.zune.net/{Locale}/members/{ZuneTag}/friends", "related")
+                    new Link(self),
+                    new Link($"{self}/friends", "related")
                     {
                         Title = "friends"
                     },
                 },
-                Updated = Updated,
+                Updated = updated,
+                Rights = "Copyright (c) Microsoft Corporation.  All rights reserved.",
                 Title = GetDisplayName(),
                 Content = string.Empty,
                 Author = new Author
