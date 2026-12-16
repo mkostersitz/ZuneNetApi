@@ -177,15 +177,59 @@ the PC.
 The Zune HD only joins 2.4 GHz 802.11b/g networks; before it joined, the
 Pi-hole saw no queries from it at all.
 
+### Offers: how the player reads `<rights>` (*from the binary*)
+
+`znet_serv.dll` reads each `<right>` for six fields only: `licenseRight`,
+`licenseType`, `offerId`, `pointsPrice`, `audioEncoding` and `mediaInstanceId`.
+Other elements are skipped, and their order does not matter.
+
+- `licenseRight` values, with the player's index: Stream 1, Preview 2,
+  Purchase 3, Subscription 4, AlbumPurchase 5, SubscriptionFree 7.
+  `licenseType` is matched against the same names, so "Download" or
+  "MP3 Purchase" there is ignored.
+- `audioEncoding`: MP3 1, WMA 2. A right is kept for a slot when the slot is
+  empty, or when the encoding is the preferred one: MP3 for Purchase,
+  AlbumPurchase and SubscriptionFree, WMA for Preview, Stream and Subscription.
+- A song's details need a WMA Preview or Stream right, or parsing fails with
+  `0x803A0010`. A Purchase, Subscription or SubscriptionFree right marks it
+  buyable (mask `0x98`). AlbumPurchase alone does not.
+- Before showing a Buy option, the player fetches the item again as
+  `{catalog}music/album/{id}` or `{catalog}music/track/{id}`, only for item types
+  1 (track) and 6 (album). For an album it picks AlbumPurchase, or Purchase when
+  every song has one and the songs add up to less than the album's `pointsPrice`.
+  An explicit item is refused (`0xC00D1355`) when the account lacks the
+  explicit privilege.
+
+The rights this server sends pass these checks. Still, on 2026-12-16 the player
+showed "This item is not available at Zune Marketplace." (string 244 in
+`strings.gem`) for albums and songs while it was not signed in. When a song was
+tapped, it made no `music/track/` request at all.
+
+### TLS on the player (*confirmed*)
+
+With the Pi-hole answering `login.live.com` with the server's address for the
+player only, the player looked the name up at start-up and opened a connection
+to port 443. nginx (OpenSSL 3.5) failed the handshake with "no shared cipher".
+
+Its ClientHello is in the old SSLv2-compatible format, asks for TLS 1.0, carries
+no SNI, and offers only these ciphers:
+
+- TLS: `RC4-MD5`, `RC4-SHA`, `DES-CBC3-SHA`, `DES-CBC-SHA`, and the export
+  ciphers `EXP1024-RC4-SHA`, `EXP1024-DES-CBC-SHA`, `EXP-RC4-MD5` and
+  `EXP-RC2-CBC-MD5`
+- SSLv2 equivalents of RC4, 3DES, RC2 and DES
+
+It offers no AES. Current OpenSSL builds ship without RC4 and 3DES, so a server
+for the player needs a TLS stack that still has them. Without SNI, the player's
+connections land on the default `server` block, not the `login.live.com` one.
+
 ## Next steps
 
-1. **Test on a player whether it checks certificates.** Point router DNS for
-   `login.live.com` and `commerce.zune.net` at the server, serve TLS 1.0 with a
-   SHA-1 self-signed certificate, and watch the nginx log: a POST to
-   `/RST2.srf` means it doesn't check; a handshake that stops means it does.
-2. **Marketplace browsing**: route the HTTP hosts above with router DNS and
-   record what the player requests.
-3. If certificates are checked: look at the Zune HD 4.5 kernel exploit
+1. **Serve a TLS stack the player can use**, with `DES-CBC3-SHA` or `RC4-SHA`,
+   for connections without SNI. Then test whether the player accepts a SHA-1
+   self-signed certificate. A POST to `/RST2.srf` means it doesn't check
+   certificates; a handshake that stops after the certificate means it does.
+2. If certificates are checked: look at the Zune HD 4.5 kernel exploit
    (Zuneslayer) to rewrite `HKLM\SOFTWARE\Microsoft\Zune\Marketplace` to
    `http://` URLs, and test whether it survives a reboot.
 
@@ -193,5 +237,5 @@ Pi-hole saw no queries from it at all.
 
 - Whether the player checks the certificate chain and host name at all
   (`znet_serv.dll` / `xhttpdll.dll` certificate flags not traced yet).
-- Which TLS versions and cipher suites its `schannel` offers.
+- Whether "not available" comes from not being signed in.
 - Whether registry changes persist across reboots.
