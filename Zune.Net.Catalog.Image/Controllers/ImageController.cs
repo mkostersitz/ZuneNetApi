@@ -66,12 +66,17 @@ namespace Zune.Net.Catalog.Image.Controllers
         {
             string? imageUrl = null;
 
-            if (type == "primaryImage")
+            // deviceBackgroundImage (the picture the Zune software puts behind an artist and
+            // sends to the player) is the same Discogs primary image. Microsoft's old catalog
+            // ids from the user's collection have no mapping, so they get 404 (no picture).
+            if (type is "primaryImage" or "deviceBackgroundImage"
+                && Guid.TryParse(id, out var mbid) && !ZuneCatalogIds.IsLegacyMicrosoftId(mbid))
             {
-                var mbid = Guid.Parse(id);
-                var dcArtist = await Discogs.GetDCArtistByMBID(mbid, idMapper);
+                JObject? dcArtist = null;
+                try { dcArtist = await Discogs.GetDCArtistByMBID(mbid, idMapper); }
+                catch (Exception) { }
 
-                imageUrl = dcArtist.Value<JArray>("images")?
+                imageUrl = dcArtist?.Value<JArray>("images")?
                     .FirstOrDefault(i => i.Value<string>("type") == "primary")?
                     .Value<string>("uri");
             }
