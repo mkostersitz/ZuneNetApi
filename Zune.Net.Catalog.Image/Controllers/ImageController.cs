@@ -59,6 +59,14 @@ namespace Zune.Net.Catalog.Image.Controllers
 			return await this.GetAndResizeImageAsync(imageUrl, resize, requestedWidth, contentType);
         }
 
+        // The Zune HD asks for album art by album id rather than by image id:
+        // music/album/{id}/primaryImage?width=240&height=240&resize=true
+        [HttpGet, Route("music/album/{id:guid}/primaryImage")]
+        public Task<IActionResult> AlbumImage(Guid id,
+            [FromQuery] bool resize = false, [FromQuery(Name = "width")] int? requestedWidth = null,
+            [FromQuery] string contentType = MediaTypeNames.Image.Jpeg)
+            => Image(id, resize, requestedWidth, contentType);
+
         [HttpGet, Route("music/artist/{id}/{type}")]
         public async Task<IActionResult> ArtistImage(string id, string type,
             [FromQuery] bool resize = false, [FromQuery(Name = "width")] int? requestedWidth = null,
@@ -66,14 +74,19 @@ namespace Zune.Net.Catalog.Image.Controllers
         {
             string? imageUrl = null;
 
-            if (type == "primaryImage")
+            // primaryImage: the desktop's artist picture. deviceBackgroundImage: the Zune HD's
+            // full-screen artist background (width=480); use a secondary photo when there is one.
+            if ((type == "primaryImage" || type == "deviceBackgroundImage") && Guid.TryParse(id, out var mbid))
             {
-                var mbid = Guid.Parse(id);
                 var dcArtist = await Discogs.GetDCArtistByMBID(mbid, idMapper);
+                var images = dcArtist?.Value<JArray>("images");
 
-                imageUrl = dcArtist.Value<JArray>("images")?
-                    .FirstOrDefault(i => i.Value<string>("type") == "primary")?
-                    .Value<string>("uri");
+                JToken? image = type == "deviceBackgroundImage"
+                    ? images?.FirstOrDefault(i => i.Value<string>("type") == "secondary")
+                    : null;
+                image ??= images?.FirstOrDefault(i => i.Value<string>("type") == "primary");
+
+                imageUrl = image?.Value<string>("uri");
             }
 
             return await this.GetAndResizeImageAsync(imageUrl, true, requestedWidth, contentType);
