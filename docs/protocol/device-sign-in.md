@@ -1,8 +1,23 @@
 # Device (player) sign-in
 
-> Work in progress. The Zune HD 4.5 firmware is downloaded and its ROM layout
-> is read; the compressed files (registry, certificate stores) are not
-> unpacked yet.
+> Work in progress. The Zune HD 4.5 firmware is unpacked, including its
+> default registry and certificate stores. Not yet tested on a real player.
+
+## Summary
+
+- The player's service URLs live in its registry under
+  `HKLM\SOFTWARE\Microsoft\Zune\Marketplace` (see [endpoints](#endpoints)).
+  Catalog, images, mix and social are plain **HTTP**, so router DNS alone can
+  send them to this server. Sign-in (`login.live.com/RST2.srf`), commerce,
+  inbox and usage reports are **HTTPS**.
+- The player can probably only check **SHA-1/MD5** certificate signatures
+  (its `crypt32` lists no SHA-256 signature OIDs). Every public CA now issues
+  SHA-256 certificates, and we can't add our own CA, so **if the player checks
+  certificates, none of its HTTPS hosts can be served** as they are.
+- Two ways forward: test whether the player checks certificates at all, or
+  change the `SEID_*` registry values (to `http://` or our own host names)
+  through the Zune HD 4.5 kernel exploit, if registry changes survive a
+  reboot.
 
 ## What we know
 
@@ -74,22 +89,87 @@ compressor; module code and read-only data are not.
 - It also posts usage reports (`schemas.zune.net/usage/2008/09`, source type
   `ZuneDevice`) and checks connectivity with
   `http://www.msftncsi.com/ncsi.txt`.
-- **No service host names appear in the uncompressed parts** (no
-  `login.live.com`, `catalog.zune.net` and so on), so they come from the
-  compressed registry or from a configuration the player downloads.
+- The service host names are not in the code; they come from the registry
+  (next section).
+
+### Unpacking
+
+The compressed files were unpacked with the CE ROM decompressor from
+[wince-decompr](https://github.com/KodaSec/wince-decompr) (pure Python, part
+of [wince-extractor](https://github.com/KodaSec/wince-extractor)), called on
+each `FILESentry` (`ulLoadOffset`, `nCompFileSize`, `nRealFileSize`) after
+reading the ROM header as above. wince-extractor's own driver failed on these
+images, so we read the table of contents ourselves.
+
+### Endpoints
+
+*From the binary*: default registry `default.fdf`, key
+`HKLM\SOFTWARE\Microsoft\Zune\Marketplace`, one string value per service id.
+
+| Value | URL |
+| --- | --- |
+| `SEID_Catalog` | `http://catalog.zune.net/v3.0/en-US/` |
+| `SEID_Image` | `http://image.catalog.zune.net/v3.0/en-US/` |
+| `SEID_Mix` | `http://mix.zune.net/v3.0/` |
+| `SEID_Social` | `http://socialapi.zune.net/members/` |
+| `SEID_Lynx` | `http://social.zune.net` |
+| `SEID_Stats` | `http://stats.zune.net/v3.0/en-US/members/` |
+| `SEID_UsageData` | `https://stats.zune.net/v3.0/usage` |
+| `SEID_Commerce` | `https://commerce.zune.net/` |
+| `SEID_SignIn` | `https://commerce.zune.net/account/signin` |
+| `SEID_Messaging` | `https://inbox.zune.net/messaging` |
+| `SEID_PassportAuthUri` | `https://login.live.com/RST2.srf` |
+| `SEID_Passport` | `kdc.xboxlive.com` (the service the RST asks a ticket for, as on the PC) |
+
+So the player signs in with RST2 to `login.live.com` for `kdc.xboxlive.com`,
+like the desktop (see [sign-in.md](sign-in.md)), then calls the commerce
+`account/signin` with its `SignInRequest`. Its user agent profile is
+`http://zune.net/uaprof/ZuneHD.xml`.
+
+### Certificate trust
+
+*From the binary.* Three PKCS#7 stores in `EXT`:
+
+- `sysroots.p7b`: 11 old system roots (VeriSign Class 2/3 PCA, Entrust,
+  Equifax, GlobalSign R1 (2014 copy), GTE CyberTrust, ValiCert, RSA Secure
+  Server, Thawte Premium/Server).
+- `zuneroots.p7b`: 37 roots, the ones above plus Comodo AAA Certificate
+  Services, AddTrust External, Baltimore CyberTrust, DigiCert Assured ID /
+  Global / High Assurance EV, GeoTrust Global / Primary (G1-G3), GlobalSign R1
+  (2028 copy) and R2, Go Daddy Class 2, Starfield Class 2, Microsoft Root
+  Authority, Microsoft Root Certificate Authority, thawte Primary (G1-G3),
+  VeriSign Class 3 G2-G5, VeriSign Universal Root.
+- `zuneca.p7b`: intermediates Microsoft Internet Authority, Microsoft Secure
+  Server Authority (both expired 2011), VeriSign Class 3 Secure Server CA - G2.
+
+Some of those roots are still valid (DigiCert, Go Daddy, Starfield, GeoTrust
+Primary, thawte Primary, VeriSign G5). But the OID table in `crypt32.dll`
+(module in `EXT`) only has `1.2.840.113549.1.1.1`-`.5` (RSA with MD2/MD4/MD5/
+SHA-1) and the `1.3.14.3.2.*` family; there is no `sha256WithRSAEncryption`
+(`1.2.840.113549.1.1.11`). `rsaenh.dll` mentions `SHA256`, but the certificate
+code can't name it. So a current SHA-256 certificate, even for a domain we own
+from a CA the player trusts, will most likely fail to verify. *Guess* until
+tested on a player.
+
+The device registry is RAM-based (no hive settings); `WriteRegistryToOEM` and
+`ReadRegistryFromOEM` are in `NK`, so the OEM layer may save it to flash.
+Whether a registry change survives a reboot is unknown.
 
 ## Next steps
 
-1. Unpack the compressed files (`default.fdf`, the three `.p7b` stores) to get
-   the endpoint URLs, whether sign-in uses HTTPS, and which roots it trusts.
-2. Find where `znet_serv.dll` sets WinInet/schannel certificate flags, to learn
-   whether certificate errors are ignored anywhere.
-3. Try marketplace browsing on the player with router DNS entries and record
-   what it requests.
+1. **Test on a player whether it checks certificates.** Point router DNS for
+   `login.live.com` and `commerce.zune.net` at the server, serve TLS 1.0 with a
+   SHA-1 self-signed certificate, and watch the nginx log: a POST to
+   `/RST2.srf` means it doesn't check; a handshake that stops means it does.
+2. **Marketplace browsing**: route the HTTP hosts above with router DNS and
+   record what the player requests.
+3. If certificates are checked: look at the Zune HD 4.5 kernel exploit
+   (Zuneslayer) to rewrite `HKLM\SOFTWARE\Microsoft\Zune\Marketplace` to
+   `http://` URLs, and test whether it survives a reboot.
 
 ## Open questions
 
-- The player's endpoint URLs and whether they use HTTPS.
-- Which roots `zuneroots.p7b` holds and whether any of them can still issue.
-- Whether the Passport configuration is downloaded (like the PC's
-  `clientconfig.passport.net`) and whether its signature is checked.
+- Whether the player checks the certificate chain and host name at all
+  (`znet_serv.dll` / `xhttpdll.dll` certificate flags not traced yet).
+- Which TLS versions and cipher suites its `schannel` offers.
+- Whether registry changes persist across reboots.
