@@ -12,7 +12,7 @@ namespace Zune.Net.Helpers
     {
         public static Feed<Track> SearchTracks(string query, string requestPath)
         {
-            var results = _query.FindAllRecordings(query, simple: true);
+            var results = FindPage(() => _query.FindRecordings(query, SearchPageSize, null, true).Results);
             var updated = DateTime.Now;
             Feed<Track> feed = new()
             {
