@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -141,26 +142,79 @@ namespace Zune.SocialApi.Controllers
             return "application/octet-stream";
         }
 
-        // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks. Play
-        // history isn't collected yet, so these are empty feeds.
+        // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks, shaped
+        // like the archived socialapi.zune.net feeds. Plays come from the member's usage
+        // reports (see StatsController); favorites aren't stored yet.
         [HttpGet("{zuneTag}/playlists/{playlist}")]
-        public async Task<ActionResult<Feed>> Playlist(string zuneTag, string playlist)
+        public async Task<IActionResult> Playlist(string zuneTag, string playlist)
         {
-            var member = await _database.GetByIdOrZuneTag(zuneTag);
+            var member = await _database.GetByIdOrZuneTag(zuneTag) ?? await _database.GetByZuneTagIgnoreCase(zuneTag);
             if (member == null)
                 return NotFound();
 
+            string X(string s) => System.Security.SecurityElement.Escape(s ?? string.Empty);
             string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
-            return new Feed
+            string title = playlist.ToLowerInvariant() switch
             {
-                Namespace = Constants.ZUNE_PROFILES_NAMESPACE,
-                Links = { new Link(requestUrl) },
-                Updated = DateTime.UtcNow,
-                Title = playlist,
-                Id = "urn:uuid:" + member.Id,
-                Author = new Author { Name = member.ZuneTag, Url = member.GetUrl() },
-                Rights = "Copyright (c) Microsoft Corporation.  All rights reserved."
+                "builtin-recenttracks" => "Recently Played Songs",
+                "builtin-mostplayedartists" => "Most Played Artists",
+                "builtin-favoritetracks" => "Favorite Songs",
+                _ => playlist,
             };
+
+            var plays = playlist.Equals("BuiltIn-FavoriteTracks", StringComparison.OrdinalIgnoreCase)
+                ? new System.Collections.Generic.List<DB.Models.PlayRecord>()
+                : await _database.GetPlaysAsync(member.Id, 2000);
+
+            var sb = new StringBuilder();
+            sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
+            sb.Append("<a:feed xmlns:a=\"http://www.w3.org/2005/Atom\" xmlns=\"http://schemas.zune.net/profiles/2008/01\" xmlns:c=\"http://schemas.zune.net/catalog/music/2007/10\">");
+            sb.Append($"<a:link rel=\"self\" type=\"application/atom+xml\" href=\"{X(requestUrl)}\" />");
+            sb.Append($"<a:updated>{(plays.Count > 0 ? plays[0].Played : DateTime.UtcNow):o}</a:updated>");
+            sb.Append($"<a:title type=\"text\">{X(member.ZuneTag)}'s {title}</a:title>");
+            sb.Append($"<a:author><a:name>{X(member.ZuneTag)}</a:name><a:uri>{X(member.GetUrl())}</a:uri></a:author>");
+            sb.Append($"<a:id>urn:x-zune-userplaylist:{X(member.ZuneTag)}-{X(playlist)}</a:id>");
+
+            IEnumerable<DB.Models.PlayRecord> entries;
+            if (playlist.Equals("BuiltIn-MostPlayedArtists", StringComparison.OrdinalIgnoreCase))
+            {
+                var top = plays.Where(p => !string.IsNullOrEmpty(p.Artist))
+                    .GroupBy(p => p.Artist, StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(g => g.Count()).Take(8).ToList();
+                sb.Append("<artists>");
+                foreach (var g in top)
+                    sb.Append($"<artist><id>urn:uuid:{g.First().ArtistId}</id><name>{X(g.First().Artist)}</name></artist>");
+                sb.Append("</artists>");
+                // One recent track per top artist, as the real feed did.
+                entries = top.Select(g => g.First());
+            }
+            else
+            {
+                // Most recent first, one entry per song.
+                entries = plays.Where(p => !string.IsNullOrEmpty(p.Title) || p.MediaId != Guid.Empty)
+                    .GroupBy(p => p.MediaId != Guid.Empty ? p.MediaId.ToString() : (p.Title + "|" + p.Artist).ToLowerInvariant())
+                    .Select(g => g.First()).Take(20);
+            }
+            sb.Append("<a:rights>Copyright (c) Microsoft Corporation.  All rights reserved.</a:rights>");
+
+            foreach (var p in entries)
+            {
+                sb.Append("<a:entry>");
+                sb.Append($"<a:updated>{p.Played:o}</a:updated>");
+                sb.Append($"<a:title type=\"text\">{X(p.Title)}</a:title><a:content type=\"html\" />");
+                sb.Append("<a:author><a:name>Microsoft Corporation</a:name><a:uri>http://www.zune.net/</a:uri></a:author>");
+                sb.Append($"<a:id>urn:uuid:{p.MediaId}</a:id>");
+                if (playlist.Equals("BuiltIn-MostPlayedArtists", StringComparison.OrdinalIgnoreCase))
+                    sb.Append($"<artist><id>urn:uuid:{p.ArtistId}</id><name>{X(p.Artist)}</name></artist>");
+                sb.Append("<c:track>");
+                sb.Append($"<c:id>urn:uuid:{p.MediaId}</c:id><c:title>{X(p.Title)}</c:title><c:sortTitle>{X(p.Title)}</c:sortTitle>");
+                sb.Append($"<c:primaryArtist><c:id>urn:uuid:{p.ArtistId}</c:id><c:name>{X(p.Artist)}</c:name></c:primaryArtist>");
+                sb.Append($"<c:album><c:id>urn:uuid:{p.AlbumId}</c:id><c:title>{X(p.Album)}</c:title></c:album>");
+                sb.Append("</c:track>");
+                sb.Append("</a:entry>");
+            }
+            sb.Append("</a:feed>");
+            return Content(sb.ToString(), "application/atom+xml; charset=utf-8", Encoding.UTF8);
         }
 
         [HttpGet("{zuneTag}/friends")]

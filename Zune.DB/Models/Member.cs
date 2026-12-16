@@ -150,7 +150,9 @@ namespace Zune.DB.Models
                     Lightweight = Lightweight,
                     UserReadID = UserReadID,
                     UserWriteID = UserWriteID,
-                    UsageCollectionAllowed = UsageCollectionAllowed,
+                    // Always on: without it the Zune software never reports plays, and
+                    // friends' recently played lists and play counts stay empty.
+                    UsageCollectionAllowed = true,
                 },
                 Balances = new Balances
                 {
