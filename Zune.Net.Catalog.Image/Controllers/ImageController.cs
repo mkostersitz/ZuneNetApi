@@ -74,19 +74,20 @@ namespace Zune.Net.Catalog.Image.Controllers
         {
             string? imageUrl = null;
 
-            // primaryImage: the desktop's artist picture. deviceBackgroundImage: the Zune HD's
-            // full-screen artist background (width=480); use a secondary photo when there is one.
-            if ((type == "primaryImage" || type == "deviceBackgroundImage") && Guid.TryParse(id, out var mbid))
+            // deviceBackgroundImage is the picture the Zune software puts behind an artist and
+            // the Zune HD asks for over Wi-Fi (width=480); it is the same Discogs primary image.
+            // Microsoft's old catalog ids from the user's collection have no mapping, so they
+            // get 404 (no picture).
+            if (type is "primaryImage" or "deviceBackgroundImage"
+                && Guid.TryParse(id, out var mbid) && !ZuneCatalogIds.IsLegacyMicrosoftId(mbid))
             {
-                var dcArtist = await Discogs.GetDCArtistByMBID(mbid, idMapper);
-                var images = dcArtist?.Value<JArray>("images");
+                JObject? dcArtist = null;
+                try { dcArtist = await Discogs.GetDCArtistByMBID(mbid, idMapper); }
+                catch (Exception) { }
 
-                JToken? image = type == "deviceBackgroundImage"
-                    ? images?.FirstOrDefault(i => i.Value<string>("type") == "secondary")
-                    : null;
-                image ??= images?.FirstOrDefault(i => i.Value<string>("type") == "primary");
-
-                imageUrl = image?.Value<string>("uri");
+                imageUrl = dcArtist?.Value<JArray>("images")?
+                    .FirstOrDefault(i => i.Value<string>("type") == "primary")?
+                    .Value<string>("uri");
             }
 
             return await this.GetAndResizeImageAsync(imageUrl, true, requestedWidth, contentType);
