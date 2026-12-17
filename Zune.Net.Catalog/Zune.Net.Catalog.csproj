@@ -6,6 +6,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <EmbeddedResource Include="Resources\zunehd-apps.json" LogicalName="zunehd-apps.json" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\Backing\AppleMusicSharp\AppleMusicSharp.csproj" />
         <ProjectReference Include="..\Zune.Net.Shared\Zune.Net.Shared.csproj" />
     </ItemGroup>
