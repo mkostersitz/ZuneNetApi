@@ -39,6 +39,12 @@ Hosts the client calls that we leave alone (failures are harmless):
   the PC must trust the server's certificate for them. `login.live.com` uses its
   own private CA that is name-constrained to `login.live.com` only (made by
   `scripts/make-login-live-cert.sh`).
+- **Antivirus:** security software can treat these hosts-file changes as a hijack.
+  On Windows 11, Microsoft Defender raised `SettingsModifier:Win32/PossibleHostsFileHijack`
+  after an entry for a `microsoft.com` name was added (*confirmed* 2026-12-17). Don't let
+  it "Remove" the threat: that can reset the whole hosts file and drop every server entry.
+  Allow it in Windows Security (Protection history) instead, or undo the change that
+  triggered it. The more Microsoft names the hosts file maps, the likelier a detection.
 - **Players** don't use the PC's hosts file. See
   [device-sign-in.md](device-sign-in.md).
 
