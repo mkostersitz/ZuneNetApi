@@ -55,6 +55,25 @@ namespace CommerceZuneNet.Controllers
                 string instanceId = input.Elements().FirstOrDefault(e => e.Name.LocalName == "InstanceID")?.Value?.Trim();
                 string right = input.Elements().FirstOrDefault(e => e.Name.LocalName == "LicenseRight")?.Value?.Trim();
 
+                if (MediaOffers.TryDecode(instanceId, out var appId, out var appKind) && appKind == MediaOfferKind.AppInstance)
+                {
+                    // A Zune HD app (free, bought through billing/purchaseasset): the catalog
+                    // serves its .zcp package.
+                    string appUrl = $"http://catalog.zune.net/v3.2/en-US/apps/{appId}/package.zcp";
+                    outputs.Add(new XElement(C + "LocationOutput",
+                        new XElement(C + "InstanceID", instanceId),
+                        new XElement(C + "OfferID", MediaOffers.Encode(appId, MediaOfferKind.AppPurchase)),
+                        new XElement(C + "KeyID", ""),
+                        new XElement(C + "DownloadUrl", appUrl),
+                        new XElement(C + "DownloadAcknowledgementUrl", ""),
+                        new XElement(C + "License", ""),
+                        new XElement(C + "LicenseRight", string.IsNullOrEmpty(right) ? "Purchase" : right),
+                        new XElement(C + "IsDownloadable", "true"),
+                        new XElement(C + "IsLicenseAvailable", "false")));
+                    _logger.LogInformation("asset/location: app {App} at {Url}", appId, appUrl);
+                    continue;
+                }
+
                 if (!MediaOffers.TryDecode(instanceId, out var mbid, out var kind) || kind != MediaOfferKind.TrackPreview)
                 {
                     // Downloads of bought songs aren't served yet.
