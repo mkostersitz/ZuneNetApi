@@ -14,8 +14,8 @@ key, CC BY-SA) so they can be browsed.
 | Page part | Request | Result type | Server |
 | --- | --- | --- | --- |
 | Videos home (*confirmed*: 404 in the nginx log before 2026-12-17) | `GET music/hub/video` | `FeatureList` | three `featurecollection` entries: featured, new episodes, new series |
-| A Videos home section (*confirmed*: Zune asks this for each hub entry's `/link/target`, whatever its link type) | `GET music/collection/features/{id}` | `FeatureList` | featured: top shows with wide pictures (TVMaze background or banner); new episodes: today's episodes (link type `episode`); new series: shows that premiered in the last 60 days (link type `series`) |
-| Top movies (*confirmed* request) | `GET chart/zuneDownload/movie` (`chunkSize`), `chart/zuneRental/movie` | `ChartMovieList` (`/feed/entry/movie`) | empty feed |
+| A Videos home section (*confirmed*: Zune asks this for each hub entry's `/link/target`, whatever its link type) | `GET music/collection/features/{id}` | `FeatureList` | each section is one page of the home page's rotator (a large tile and four small ones, from a screenshot of the original store), so five features each, with landscape pictures (TVMaze background or banner, else episode still or poster): featured (top shows), new episodes (today's, link type `episode`), new series (premiered in the last 60 days, link type `series`) |
+| Top movies, the "top purchases" list (*confirmed* request) | `GET chart/zuneDownload/movie` (`chunkSize`), `chart/zuneRental/movie` | `ChartMovieList` (`/feed/entry/movie`) | empty feed |
 | TV home features | `GET music/hub/tvShow` | `FeatureList` | same sections as the video hub |
 | Movie, trailer, music video hubs | `GET music/hub/movie`, `music/hub/movieTrailer`, `music/hub/musicVideo` | `FeatureList` | empty feed |
 | Top series | `GET tv/chart/zune/series` (`chunkSize`) | `SeriesList` | today's shows by TVMaze weight |
