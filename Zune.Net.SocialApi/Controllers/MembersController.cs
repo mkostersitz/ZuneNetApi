@@ -144,7 +144,8 @@ namespace Zune.SocialApi.Controllers
 
         // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks, shaped
         // like the archived socialapi.zune.net feeds. Plays come from the member's usage
-        // reports (see StatsController); favorites aren't stored yet.
+        // reports (see StatsController); favorites from "Add to favorites" (ManageFavorites
+        // below) and from hearts (trackRate actions in usage reports).
         // Plays reported before songs were looked up have only the song's id. Fill in a
         // few of the most recent ones per request; each costs a MusicBrainz lookup.
         private async Task FillPlayDetails(List<DB.Models.PlayRecord> plays)
@@ -160,6 +161,118 @@ namespace Zune.SocialApi.Controllers
                 foreach (var p in plays.Where(p => p.MediaId == mediaId))
                     info.ApplyTo(p);
             }
+        }
+
+        private async Task FillFavoriteDetails(List<DB.Models.FavoriteTrack> favs)
+        {
+            var missing = favs.Where(f => string.IsNullOrEmpty(f.Title) && f.MediaId != Guid.Empty)
+                .Select(f => f.MediaId).Distinct().Take(8).ToList();
+            foreach (var mediaId in missing)
+            {
+                var info = await PlayDetails.LookupAsync(mediaId);
+                if (info == null)
+                    continue;
+                await _database.SetFavoriteDetailsAsync(mediaId, info.Title, info.Artist, info.ArtistId, info.Album, info.AlbumId);
+                foreach (var f in favs.Where(f => f.MediaId == mediaId))
+                    info.ApplyTo(f);
+            }
+        }
+
+        /// <summary>
+        /// The songs whose latest rating is love it (6..10; Zune sets 8). Hate it or unrated
+        /// (0..5) takes a song off again. Ratings of songs the client hasn't matched to the
+        /// catalog carry no id, only title, artist and album; those get an id made from the
+        /// names so the list can tell them apart.
+        /// </summary>
+        internal static List<DB.Models.PlayRecord> LovedSongs(IEnumerable<DB.Models.PlayRecord> ratings)
+        {
+            var latest = new Dictionary<string, (DB.Models.PlayRecord Rate, int Rating)>();
+            foreach (var r in ratings.OrderBy(r => r.Played))
+            {
+                int? rating = StatsController.RatingOf(r);
+                if (rating == null || (r.MediaId == Guid.Empty && string.IsNullOrEmpty(r.Title)))
+                    continue;
+                latest[SongKey(r)] = (r, rating.Value);
+            }
+            return latest.Values.Where(v => v.Rating > 5).Select(v => new DB.Models.PlayRecord
+            {
+                MediaId = v.Rate.MediaId != Guid.Empty ? v.Rate.MediaId : NameId(v.Rate),
+                Played = v.Rate.Played,
+                Title = v.Rate.Title, Artist = v.Rate.Artist, ArtistId = v.Rate.ArtistId,
+                Album = v.Rate.Album, AlbumId = v.Rate.AlbumId,
+            }).ToList();
+        }
+
+        private static string SongKey(DB.Models.PlayRecord r) => r.MediaId != Guid.Empty
+            ? r.MediaId.ToString()
+            : $"{r.Title}|{r.Artist}|{r.Album}".ToLowerInvariant();
+
+        private static Guid NameId(DB.Models.PlayRecord r) =>
+            new Guid(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes("zune-song:" + SongKey(r))));
+
+        // "Add to favorites" / "Remove from favorites" (ComposerHelper.ManageFavorites):
+        // the client posts "add track {id},{id}" or "delete track {id},..." to its own
+        // /members/{guid}/playlists/BuiltIn-FavoriteTracks. Ids are catalog track ids.
+        [HttpPost("{zuneTag}/playlists/{playlist}")]
+        [HttpPut("{zuneTag}/playlists/{playlist}")]
+        public async Task<IActionResult> ManageFavorites(string zuneTag, string playlist)
+        {
+            var member = await GetAuthedMemberFor(zuneTag);
+            if (member == null)
+                return Unauthorized();
+            if (!playlist.Equals("BuiltIn-FavoriteTracks", StringComparison.OrdinalIgnoreCase))
+                return NotFound();
+
+            string body = (await ReadBodyAsync()).Trim();
+            var parsed = ParseFavoritesRequest(body);
+            if (parsed == null)
+            {
+                _logger.LogWarning("Favorites: unknown request {Body}", body.Split(' ').FirstOrDefault());
+                return BadRequest();
+            }
+
+            var (add, ids) = parsed.Value;
+            foreach (var id in ids)
+            {
+                if (add)
+                {
+                    var fav = new DB.Models.FavoriteTrack
+                    {
+                        MemberId = member.Id, MediaId = id, Added = DateTime.UtcNow, Source = "favorites",
+                    };
+                    (await PlayDetails.LookupAsync(id))?.ApplyTo(fav);
+                    await _database.AddFavoriteAsync(fav);
+                }
+                else
+                {
+                    await _database.RemoveFavoriteAsync(member.Id, id);
+                }
+            }
+            _logger.LogInformation("Favorites: {Action} {Count} songs", add ? "added" : "removed", ids.Count);
+            return Ok();
+        }
+
+        /// <summary>Parses "add track {id},{id}" / "delete track {id}"; null if it isn't one.</summary>
+        internal static (bool Add, List<Guid> Ids)? ParseFavoritesRequest(string body)
+        {
+            var parts = (body ?? string.Empty).Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !parts[1].Equals("track", StringComparison.OrdinalIgnoreCase))
+                return null;
+            bool add;
+            if (parts[0].Equals("add", StringComparison.OrdinalIgnoreCase)) add = true;
+            else if (parts[0].Equals("delete", StringComparison.OrdinalIgnoreCase)) add = false;
+            else return null;
+
+            var ids = new List<Guid>();
+            foreach (var raw in parts[2].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string s = raw.Trim();
+                if (s.StartsWith("urn:uuid:", StringComparison.OrdinalIgnoreCase))
+                    s = s[9..];
+                if (Guid.TryParse(s.Trim('{', '}'), out var g) && g != Guid.Empty)
+                    ids.Add(g);
+            }
+            return (add, ids);
         }
 
         [HttpGet("{zuneTag}/playlists/{playlist}")]
@@ -179,11 +292,27 @@ namespace Zune.SocialApi.Controllers
                 _ => playlist,
             };
 
-            var plays = playlist.Equals("BuiltIn-FavoriteTracks", StringComparison.OrdinalIgnoreCase)
-                ? new System.Collections.Generic.List<DB.Models.PlayRecord>()
-                : await _database.GetPlaysAsync(member.Id, 2000);
-
-            await FillPlayDetails(plays);
+            bool favorites = playlist.Equals("BuiltIn-FavoriteTracks", StringComparison.OrdinalIgnoreCase);
+            List<DB.Models.PlayRecord> plays;
+            if (favorites)
+            {
+                // Songs added with "Add to favorites", plus songs whose latest rating is a
+                // heart. Shown newest first, like the plays; Played holds when it was added.
+                var favs = await _database.GetFavoritesAsync(member.Id, 50);
+                await FillFavoriteDetails(favs);
+                plays = favs.Select(f => new DB.Models.PlayRecord
+                {
+                    MediaId = f.MediaId, Played = f.Added,
+                    Title = f.Title, Artist = f.Artist, ArtistId = f.ArtistId, Album = f.Album, AlbumId = f.AlbumId,
+                }).ToList();
+                plays.AddRange(LovedSongs(await _database.GetRatingsAsync(member.Id)));
+                plays = plays.OrderByDescending(p => p.Played).ToList();
+            }
+            else
+            {
+                plays = await _database.GetPlaysAsync(member.Id, 2000);
+                await FillPlayDetails(plays);
+            }
 
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
@@ -212,7 +341,7 @@ namespace Zune.SocialApi.Controllers
                 // Most recent first, one entry per song.
                 entries = plays.Where(p => !string.IsNullOrEmpty(p.Title) || p.MediaId != Guid.Empty)
                     .GroupBy(p => p.MediaId != Guid.Empty ? p.MediaId.ToString() : (p.Title + "|" + p.Artist).ToLowerInvariant())
-                    .Select(g => g.First()).Take(20);
+                    .Select(g => g.First()).Take(favorites ? 50 : 20);
             }
             sb.Append("<a:rights>Copyright (c) Microsoft Corporation.  All rights reserved.</a:rights>");
 

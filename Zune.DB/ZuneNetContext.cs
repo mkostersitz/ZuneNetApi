@@ -19,6 +19,7 @@ namespace Zune.DB
         private readonly IMongoCollection<ProfileComment> _commentCollection;
         private readonly IMongoCollection<ProfileImage> _profileImageCollection;
         private readonly IMongoCollection<PlayRecord> _playCollection;
+        private readonly IMongoCollection<FavoriteTrack> _favoriteCollection;
         private readonly FieldProtector? _protector;
 
         /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
@@ -47,6 +48,7 @@ namespace Zune.DB
             _commentCollection = mongoDatabase.GetCollection<ProfileComment>(dbSettings.CommentCollectionName ?? "Comments");
             _profileImageCollection = mongoDatabase.GetCollection<ProfileImage>("ProfileImages");
             _playCollection = mongoDatabase.GetCollection<PlayRecord>("Plays");
+            _favoriteCollection = mongoDatabase.GetCollection<FavoriteTrack>("Favorites");
             _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
@@ -166,6 +168,40 @@ namespace Zune.DB
                     .Set(p => p.ArtistId, artistId)
                     .Set(p => p.Album, album)
                     .Set(p => p.AlbumId, albumId));
+
+        // ---- Favorite songs (BuiltIn-FavoriteTracks) ----
+
+        /// <summary>Adds the song, or moves it to the top if it is already a favorite.</summary>
+        public Task AddFavoriteAsync(FavoriteTrack favorite)
+        {
+            favorite.Key = FavoriteTrack.MakeKey(favorite.MemberId, favorite.MediaId);
+            return _favoriteCollection.ReplaceOneAsync(f => f.Key == favorite.Key, favorite,
+                new ReplaceOptions { IsUpsert = true });
+        }
+
+        public Task RemoveFavoriteAsync(Guid memberId, Guid mediaId)
+        {
+            string key = FavoriteTrack.MakeKey(memberId, mediaId);
+            return _favoriteCollection.DeleteOneAsync(f => f.Key == key);
+        }
+
+        /// <summary>The member's song ratings (trackRate usage actions), oldest first.</summary>
+        public Task<List<PlayRecord>> GetRatingsAsync(Guid memberId) =>
+            _playCollection.Find(p => p.MemberId == memberId && p.ActionType == "trackRate")
+                .SortBy(p => p.Played).ToListAsync();
+
+        public Task<List<FavoriteTrack>> GetFavoritesAsync(Guid memberId, int limit) =>
+            _favoriteCollection.Find(f => f.MemberId == memberId)
+                .SortByDescending(f => f.Added).Limit(limit).ToListAsync();
+
+        public Task SetFavoriteDetailsAsync(Guid mediaId, string title, string artist, Guid artistId, string album, Guid albumId) =>
+            _favoriteCollection.UpdateManyAsync(f => f.MediaId == mediaId,
+                Builders<FavoriteTrack>.Update
+                    .Set(f => f.Title, title)
+                    .Set(f => f.Artist, artist)
+                    .Set(f => f.ArtistId, artistId)
+                    .Set(f => f.Album, album)
+                    .Set(f => f.AlbumId, albumId));
 
         // ---- Profile comments ----
 

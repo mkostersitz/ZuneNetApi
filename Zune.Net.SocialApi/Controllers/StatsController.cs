@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using System;
@@ -90,6 +90,20 @@ namespace Zune.SocialApi.Controllers
             _logger.LogInformation("Usage report: stored {Count} actions ({Plays} track plays)",
                 plays.Count, plays.Count(p => p.ActionType == "trackPlay"));
             return Ok();
+        }
+
+        // Hearts: Zune reports a song rating as a trackRate action (stored with the plays).
+        // MembersController builds the Favorites list from the latest rating of each song.
+        /// <summary>The 0..10 rating of a trackRate action (the client sends it as "rating").</summary>
+        internal static int? RatingOf(PlayRecord action)
+        {
+            foreach (var key in new[] { "rating", "userRating", "track_rating", "track_userRating", "value", "@rating", "@value" })
+                if (action.Fields.TryGetValue(key, out var v) && int.TryParse(v, out var r))
+                    return r;
+            foreach (var kv in action.Fields)
+                if (kv.Key.EndsWith("rating", StringComparison.OrdinalIgnoreCase) && int.TryParse(kv.Value, out var r))
+                    return r;
+            return null;
         }
 
         // Usage registration: anything else under /v4.0/members. Answers with the member id,
