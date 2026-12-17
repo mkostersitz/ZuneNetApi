@@ -1,4 +1,4 @@
-﻿using Atom.Xml;
+using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json.Linq;
 using System;
@@ -73,6 +73,30 @@ namespace Zune.Net.Catalog.Controllers.Music
             }
 
             return artist;
+        }
+
+        /// <summary>
+        /// Internal address (service name "catalog") of an artist's list picture, registered
+        /// with image.catalog for artist tiles (see GenreController).
+        /// </summary>
+        public static string PictureUrl(string artistId, string name) =>
+            $"http://catalog:8080/music/artist/{artistId}/picture?name={Uri.EscapeDataString(name)}";
+
+        /// <summary>An artist's picture from Deezer, found by name; 404 when there is none.</summary>
+        [HttpGet, Route("{mbid}/picture")]
+        public async Task<IActionResult> Picture(Guid mbid, [FromQuery] string name)
+        {
+            string url = await Deezer.FindArtistPictureUrl(name);
+            if (url == null)
+                return NotFound();
+            try
+            {
+                return File(await url.GetBytesAsync(), "image/jpeg");
+            }
+            catch (FlurlHttpException)
+            {
+                return NotFound();
+            }
         }
 
         [HttpGet, Route("{mbid}/tracks")]
