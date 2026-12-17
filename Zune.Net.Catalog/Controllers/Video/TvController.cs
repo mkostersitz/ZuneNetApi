@@ -72,15 +72,15 @@ namespace Zune.Net.Catalog.Controllers.Video
             switch (collection.Id)
             {
                 case "tv-featured":
-                    foreach (var show in shows.Take(5))
-                        feed.Add(await ShowFeature(show, feed, wide: true));
+                    foreach (var show in shows.Take(PageSize))
+                        feed.Add(await ShowFeature(show, feed));
                     break;
 
                 case "tv-new-episodes":
                     List<JObject> episodes;
                     try { episodes = await TvMaze.GetTopEpisodes(); }
                     catch (FlurlHttpException) { episodes = new(); }
-                    foreach (var episode in episodes.Take(12))
+                    foreach (var episode in episodes.Skip(5).Take(PageSize))
                     {
                         var show = (JObject)episode["show"];
                         var target = TvMaze.ToGuid(TvMaze.Kind.Episode, (long)episode["id"]).ToString();
@@ -90,7 +90,7 @@ namespace Zune.Net.Catalog.Controllers.Video
                             Text("content", (string)episode["name"]),
                             new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
                             new XElement(A + "link", new XElement(A + "type", "episode"), new XElement(A + "target", target)));
-                        await AddImage(entry, TvMaze.ImageUrl(episode) != null ? episode : show);
+                        await AddFeatureImage(entry, show, episode);
                         feed.Add(entry);
                     }
                     break;
@@ -98,15 +98,18 @@ namespace Zune.Net.Catalog.Controllers.Video
                 case "tv-premieres":
                     var cutoff = DateTime.UtcNow.AddDays(-60);
                     var premieres = shows.Where(s => DateTime.TryParse((string)s["premiered"], out var d) && d >= cutoff).ToList();
-                    foreach (var show in (premieres.Count >= 4 ? premieres : shows.Skip(5)).Take(12))
-                        feed.Add(await ShowFeature(show, feed, wide: false));
+                    foreach (var show in (premieres.Count >= PageSize ? premieres : shows.Skip(2 * PageSize)).Take(PageSize))
+                        feed.Add(await ShowFeature(show, feed));
                     break;
             }
 
             return Atom(feed);
         }
 
-        private async Task<XElement> ShowFeature(JObject show, XElement feed, bool wide)
+        // Each hub section is one page of the Videos rotator: a large tile and four small ones.
+        private const int PageSize = 5;
+
+        private async Task<XElement> ShowFeature(JObject show, XElement feed)
         {
             var showId = TvMaze.ToGuid(TvMaze.Kind.Show, (long)show["id"]).ToString();
             var entry = new XElement(A + "entry",
@@ -116,22 +119,21 @@ namespace Zune.Net.Catalog.Controllers.Video
                 Text("content", TvMaze.PlainText((string)show["summary"])),
                 new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
                 new XElement(A + "link", new XElement(A + "type", "series"), new XElement(A + "target", showId)));
-
-            string url = null;
-            if (wide)
-            {
-                try { url = await TvMaze.GetWideImageUrl((long)show["id"]); }
-                catch (FlurlHttpException) { }
-            }
-
-            url ??= TvMaze.ImageUrl(show);
-            if (url != null)
-            {
-                var image = await database.AddImageAsync(url);
-                entry.Add(new XElement(A + "image", new XElement(A + "id", image.Id)));
-            }
-
+            await AddFeatureImage(entry, show, null);
             return entry;
+        }
+
+        /// <summary>Rotator tiles are landscape: prefer the show's wide picture, then the episode still, then the poster.</summary>
+        private async Task AddFeatureImage(XElement entry, JObject show, JObject episode)
+        {
+            string url = null;
+            try { url = await TvMaze.GetWideImageUrl((long)show["id"]); }
+            catch (FlurlHttpException) { }
+            url ??= TvMaze.ImageUrl(episode) ?? TvMaze.ImageUrl(show);
+            if (url == null)
+                return;
+            var image = await database.AddImageAsync(url);
+            entry.Add(new XElement(A + "image", new XElement(A + "id", image.Id)));
         }
 
         /// <summary>Hubs and lists there is no source for yet: an empty feed, not a 404.</summary>

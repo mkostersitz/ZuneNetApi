@@ -13,8 +13,10 @@ key, CC BY-SA) so they can be browsed.
 
 | Page part | Request | Result type | Server |
 | --- | --- | --- | --- |
-| Videos home features (*confirmed*: 404 in the nginx log before 2026-12-17) | `GET music/hub/video` | `FeatureList` | today's most popular shows, link type `series` (*guess* that the client opens the series page from it) |
-| TV home features | `GET music/hub/tvShow` | `FeatureList` | same as the video hub |
+| Videos home (*confirmed*: 404 in the nginx log before 2026-12-17) | `GET music/hub/video` | `FeatureList` | three `featurecollection` entries: featured, new episodes, new series |
+| A Videos home section (*confirmed*: Zune asks this for each hub entry's `/link/target`, whatever its link type) | `GET music/collection/features/{id}` | `FeatureList` | featured: top shows with wide pictures (TVMaze background or banner); new episodes: today's episodes (link type `episode`); new series: shows that premiered in the last 60 days (link type `series`) |
+| Top movies (*confirmed* request) | `GET chart/zuneDownload/movie` (`chunkSize`), `chart/zuneRental/movie` | `ChartMovieList` (`/feed/entry/movie`) | empty feed |
+| TV home features | `GET music/hub/tvShow` | `FeatureList` | same sections as the video hub |
 | Movie, trailer, music video hubs | `GET music/hub/movie`, `music/hub/movieTrailer`, `music/hub/musicVideo` | `FeatureList` | empty feed |
 | Top series | `GET tv/chart/zune/series` (`chunkSize`) | `SeriesList` | today's shows by TVMaze weight |
 | Top episodes | `GET tv/chart/zune/episodes` (`chunkSize`) | `EpisodeList` | one of today's episodes per show, same order |
@@ -39,8 +41,7 @@ Fields the client reads (`/` is the entry):
 - **Season:** `id` (an integer, also used as the title), `releaseDate`, `episodeCount`,
   `content`, `rating`, `image/id`, `rights`, `isComplete`.
 
-Not yet handled: movies (`movie`, `movieGenre`, `movie/studio`,
-`chart/zuneDownload/movie`, `chart/zuneRental/movie`), trailers (`movieTrailer`), and
+Not yet handled: movies (`movie`, `movieGenre`, `movie/studio`), trailers (`movieTrailer`), and
 `media/{id}` (`TypeOfMedia`).
 
 ## Ids and images
