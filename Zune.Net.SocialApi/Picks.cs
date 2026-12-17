@@ -131,8 +131,9 @@ namespace Zune.SocialApi
 
         /// <summary>
         /// Similar artists of every seed, ranked: a pick near the top of a heavily played seed's
-        /// list scores most, and one similar to several seeds adds up. Artists the member already
-        /// plays are skipped, and so are picks without a MusicBrainz id (the catalog needs one).
+        /// list scores most, and one similar to several seeds adds up and is credited to the seed
+        /// it matches best. The result takes the seeds in turn. Artists the member already plays
+        /// are skipped, and so are picks without a MusicBrainz id (the catalog needs one).
         /// </summary>
         internal static List<(string Name, Guid Mbid, string Because, double Score)> RankSimilar(
             IReadOnlyList<(string Name, double Weight)> seeds,
@@ -158,8 +159,20 @@ namespace Zune.SocialApi
                         scores[mbid] = (name, seeds[s].Name, part, part);
                 }
             }
-            return scores.OrderByDescending(kv => kv.Value.Score).ThenBy(kv => kv.Value.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(kv => (kv.Value.Name, kv.Key, kv.Value.Because, kv.Value.Score)).ToList();
+            // Take the seeds in turn (best pick of each first), so one heavily played artist
+            // doesn't fill the whole list.
+            var perSeed = scores
+                .Select(kv => (kv.Value.Name, Mbid: kv.Key, kv.Value.Because, kv.Value.Score))
+                .GroupBy(p => p.Because)
+                .OrderBy(g => seeds.ToList().FindIndex(s => s.Name == g.Key))
+                .Select(g => g.OrderByDescending(p => p.Score).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList())
+                .ToList();
+            var result = new List<(string Name, Guid Mbid, string Because, double Score)>();
+            for (int round = 0; perSeed.Any(l => l.Count > round); round++)
+                foreach (var list in perSeed)
+                    if (list.Count > round)
+                        result.Add(list[round]);
+            return result;
         }
 
         static async Task<PicksSet> BuildFromSeedsAsync(List<(string Name, double Weight)> seeds, ISet<string> known, ILogger logger)
