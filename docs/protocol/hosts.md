@@ -21,7 +21,6 @@ and Traefik routes each name to one service.
 | `login.live.com` | `Zune.Net.Login` | Sign-in (`/RST2.srf`). Everything else is passed through to Microsoft. See [sign-in.md](sign-in.md). |
 | `live.zune.net` | `Zune.Net.Login` | Only `/{locale}/software/linkCookie.ashx` is answered. See [post-sign-in.md](post-sign-in.md). |
 | `redir.metaservices.microsoft.com` | `Zune.Net.MetaServices` | Find Album Info redirect. See [find-album-info.md](find-album-info.md). |
-| `go.microsoft.com` | nginx | Zune's help, privacy and podcast links; everything else passed through to Microsoft. See [fwlinks.md](fwlinks.md). |
 | `toc.music.metaservices.microsoft.com`, `info.music.metaservices.microsoft.com` | nginx cache (same server block as `mix.zune.net`) | Album metadata lookups. |
 
 The traefik rules in `docker-compose.yml` route both `<service>.zune.net` and
