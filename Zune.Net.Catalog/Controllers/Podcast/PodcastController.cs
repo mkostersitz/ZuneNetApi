@@ -112,16 +112,6 @@ namespace Zune.Net.Catalog.Controllers.Podcast
         [HttpGet, Route("music/hub/podcast")]
         public async Task<ActionResult<Feed<Feature>>> Hub()
         {
-            Feed<PodcastSeries> popular;
-            try
-            {
-                popular = await Taddy.GetPopularPodcasts(limit: 12);
-            }
-            catch
-            {
-                popular = new() { Entries = new() };
-            }
-
             Feed<Feature> feed = new()
             {
                 Id = "podcast-hub",
@@ -131,8 +121,21 @@ namespace Zune.Net.Catalog.Controllers.Podcast
                 Entries = new(),
             };
 
-            foreach (var podcast in popular.Entries)
+            // Slot 0 is the featured podcast. Zune asks podcastCollections/{link target} for
+            // each of the next entries (seen in the nginx log), so those are genre collections.
+            Feed<PodcastSeries> popular;
+            try
             {
+                popular = await Taddy.GetPopularPodcasts(limit: 1);
+            }
+            catch
+            {
+                popular = new() { Entries = new() };
+            }
+
+            if (popular.Entries is { Count: > 0 })
+            {
+                var podcast = popular.Entries[0];
                 await AddImagesToDatabase(database, podcast, this);
                 feed.Entries.Add(new Feature
                 {
@@ -145,7 +148,84 @@ namespace Zune.Net.Catalog.Controllers.Podcast
                 });
             }
 
+            foreach (var genre in HubCollections)
+            {
+                Image image = null;
+                try
+                {
+                    var top = await Taddy.GetPopularPodcasts(genre, 1, HubCollectionSize);
+                    if (top.Entries is { Count: > 0 })
+                    {
+                        await AddImagesToDatabase(database, top.Entries[0], this);
+                        if (top.Entries[0].Images is { Count: > 0 })
+                            image = new Image { Id = top.Entries[0].Images[0].Id };
+                    }
+                }
+                catch
+                {
+                }
+
+                feed.Entries.Add(new Feature
+                {
+                    Id = genre,
+                    Title = Taddy.Genres[genre].ToLowerInvariant(),
+                    SequenceNumber = feed.Entries.Count,
+                    Link = new MediaLink { Type = "podcastcollection", Target = genre },
+                    Image = image,
+                });
+            }
+
             return feed;
+        }
+
+        private static readonly string[] HubCollections =
+        [
+            "PODCASTSERIES_TRUE_CRIME", "PODCASTSERIES_COMEDY", "PODCASTSERIES_NEWS", "PODCASTSERIES_TECHNOLOGY",
+        ];
+
+        private const int HubCollectionSize = 10;
+
+        /// <summary>
+        /// A podcast collection from the hub: the genre's most popular podcasts. A podcast id
+        /// (what older hub answers linked) gives a list of just that podcast.
+        /// </summary>
+        [HttpGet, Route("podcastCollections/{id}")]
+        public async Task<ActionResult<Feed<PodcastSeries>>> Collection(string id)
+        {
+            string genre = id.ToUpperInvariant();
+            if (Taddy.Genres.ContainsKey(genre))
+            {
+                Feed<PodcastSeries> feed;
+                try
+                {
+                    feed = await Taddy.GetPopularPodcasts(genre, 1, HubCollectionSize);
+                }
+                catch
+                {
+                    feed = new() { Title = Taddy.Genres[genre], Updated = DateTime.UtcNow, Entries = new() };
+                }
+
+                feed.Id = genre;
+                feed.Title = Taddy.Genres[genre].ToLowerInvariant();
+                foreach (var podcast in feed.Entries)
+                    await AddImagesToDatabase(database, podcast, this);
+                return feed;
+            }
+
+            if (!Guid.TryParse(id, out var podcastId))
+                return NotFound();
+
+            var details = await Details(podcastId);
+            if (details.Value is not { } one)
+                return NotFound();
+
+            return new Feed<PodcastSeries>
+            {
+                Id = id,
+                Title = one.Title?.Value,
+                Updated = DateTime.UtcNow,
+                Entries = new() { one },
+            };
         }
 
         /// <summary>

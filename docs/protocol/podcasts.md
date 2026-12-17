@@ -22,7 +22,7 @@ The client's data schemas for these pages are in `PODCASTDATA.SCHEMA.XML` inside
 | Category list | `GET podcastCategories/` | `PodcastCategoryList` | `/feed/entry` with `/id`, `/title` |
 | One category (*from the binary*) | `GET podcastCategories/{id}` | `CategoryDetails` | `/feed/title`, `/feed/id`, sub-categories in `/feed/entry` |
 | Podcasts in a category (*from the binary*) | `GET podcastCategories/{id}/podcasts` (+ `orderby`, `startsWith`, `type`, paging `count`/`startIndex`) | `PodcastList` | `/feed/entry` |
-| A podcast collection (*from the binary*) | `GET podcastCollections/{id}` | `PodcastList` | `/feed/entry` |
+| A podcast collection | `GET podcastCollections/{id}` | `PodcastList` | `/feed/entry` |
 | One podcast | `GET podcast/{id}/` (or `?url=`) | `PodcastInstance` | `/entry` |
 
 A podcast (`PodcastSeries`) is read from `/id`, `/title`, `/image/id`, `/content`
@@ -37,6 +37,13 @@ friends in the same DLL): `album`, `artist`, `musicgenre`, `musicvideo`, `playli
 `application`, `chart`, `music`, `tvshow`, plus TV series/season/episode/network and
 channel. The hub uses `podcast` with the podcast id as target (*guess* that the client
 opens the podcast page from it; Mike to confirm).
+
+The front page uses the hub's entries by position (*confirmed* in the nginx log): the first
+is the featured podcast, and for each of the next four Zune asks
+`podcastCollections/{link target}`, even when the link type is `podcast`. So the server sends
+one `podcast` feature followed by four `podcastcollection` features whose target is a genre
+id (true crime, comedy, news, technology); `podcastCollections/{genre}` answers that genre's
+ten most popular podcasts. A podcast id there gets a list of just that podcast.
 
 Before 2026-12-17 the hub answered 404 and the category list was a flat list of all 110
 Taddy genres.

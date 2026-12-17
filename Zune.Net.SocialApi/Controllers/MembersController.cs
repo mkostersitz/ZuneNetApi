@@ -704,7 +704,12 @@ namespace Zune.SocialApi.Controllers
 
             if (!Request.Query.TryGetValue("q", out var queries) || queries.Count < 1)
                 return BadRequest();
-            string query = (queries[0] ?? string.Empty).Trim();
+            // Zune escapes the search text twice (q=the%2520pump%2520club in the nginx log),
+            // so one more unescape turns "the%20pump%20club" back into "the pump club".
+            string query = queries[0] ?? string.Empty;
+            if (query.Contains('%'))
+                query = Uri.UnescapeDataString(query);
+            query = query.Trim();
 
             var feed = new Feed<Member>
             {
