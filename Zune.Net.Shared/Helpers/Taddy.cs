@@ -59,6 +59,36 @@ namespace Zune.Net.Helpers
             );
         }
 
+        /// <summary>
+        /// Taddy's popularity ranking, optionally limited to one genre (a key of <see cref="Genres"/>).
+        /// </summary>
+        public static async Task<Feed<PodcastSeries>> GetPopularPodcasts(string genre = null, int page = 1, int limit = 25,
+            params string[] props)
+        {
+            if (props == null || props.Length == 0)
+                props = DEFAULT_PODCAST_PROPS;
+            // The genre goes into the query text, so only known genre names are allowed.
+            if (genre != null && !Genres.ContainsKey(genre))
+                throw new ArgumentException("Unknown genre", nameof(genre));
+
+            page = Math.Clamp(page, 1, 20);
+            limit = Math.Clamp(limit, 1, 25);
+            string filter = genre != null ? $"filterByGenres: [{genre}], " : "";
+            RequestData request = new($"{{ getPopularContent({filter}page: {page}, limitPerPage: {limit}) {{ popularityRankId podcastSeries {{ {string.Join(' ', props)} }} }} }}");
+
+            var response = await GetBase().PostJsonAsync(request);
+            var responseObj = await response.GetJsonAsync<JToken>();
+
+            var data = responseObj["data"]?["getPopularContent"]?["podcastSeries"];
+            return new()
+            {
+                Id = "podcasts",
+                Title = genre != null ? Genres[genre] : "Podcasts",
+                Updated = DateTime.Now,
+                Entries = data?.Select(TDPodcastSeriesToPodcastSeries).ToList() ?? new()
+            };
+        }
+
         public static async Task<PodcastSeries> GetPodcastByTDID(Guid tdid, params string[] props)
         {
             if (props == null || props.Length == 0)
@@ -108,7 +138,7 @@ namespace Zune.Net.Helpers
                 };
             }
 
-            var genreIds = data["genres"].Values<string>();
+            var genreIds = data["genres"]?.Values<string>().Where(Genres.ContainsKey);
             if (genreIds != null)
             {
                 podcast.Categories = genreIds.Select(id =>
