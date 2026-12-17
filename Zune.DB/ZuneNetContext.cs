@@ -154,6 +154,19 @@ namespace Zune.DB
             _playCollection.Find(p => p.MemberId == memberId && p.ActionType == "trackPlay")
                 .SortByDescending(p => p.Played).Limit(limit).ToListAsync();
 
+        /// <summary>
+        /// Fills in the song's title, artist and album on every stored play of it. Zune's
+        /// usage reports carry only the song's id.
+        /// </summary>
+        public Task SetPlayDetailsAsync(Guid mediaId, string title, string artist, Guid artistId, string album, Guid albumId) =>
+            _playCollection.UpdateManyAsync(p => p.MediaId == mediaId,
+                Builders<PlayRecord>.Update
+                    .Set(p => p.Title, title)
+                    .Set(p => p.Artist, artist)
+                    .Set(p => p.ArtistId, artistId)
+                    .Set(p => p.Album, album)
+                    .Set(p => p.AlbumId, albumId));
+
         // ---- Profile comments ----
 
         public Task AddCommentAsync(ProfileComment comment) => _commentCollection.InsertOneAsync(comment);
