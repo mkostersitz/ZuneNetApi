@@ -259,7 +259,10 @@ namespace Zune.Net.Catalog.Controllers.Music
                             new()
                             {
                                 Id = imgId,
-                                Url = j.Value<string>("uri"),
+                                // The Zune PC software crashes on https image URLs, and Discogs
+                                // only serves https: point at our image service, which decodes
+                                // the Discogs id and image index from this id.
+                                Url = $"http://image.catalog.zune.net/v3.2/en-US/image/{imgId}",
                                 Format = "jpg",
                                 Width = j.Value<int>("width"),
                                 Height = j.Value<int>("height"),
