@@ -97,7 +97,7 @@ namespace Zune.Net.Helpers
             return episodes.Select(e => (JObject)e["show"])
                 .GroupBy(s => (long)s["id"]).Select(g => g.First())
                 .OrderByDescending(s => (int?)s["weight"] ?? 0)
-                .ThenByDescending(s => (double?)s["rating"]?["average"] ?? 0)
+                .ThenByDescending(s => s["rating"] is JObject r ? (double?)r["average"] ?? 0 : 0)
                 .ToList();
         }
 
@@ -148,6 +148,8 @@ namespace Zune.Net.Helpers
             string.IsNullOrEmpty(html) ? null : System.Net.WebUtility.HtmlDecode(Tags.Replace(html, "")).Trim();
 
         public static string ImageUrl(JToken owner) =>
-            (string)owner?["image"]?["original"] ?? (string)owner?["image"]?["medium"];
+            owner is JObject o && o["image"] is JObject image
+                ? (string)image["original"] ?? (string)image["medium"]
+                : null;
     }
 }
