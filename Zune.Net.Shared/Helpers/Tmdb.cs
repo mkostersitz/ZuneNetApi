@@ -88,7 +88,8 @@ namespace Zune.Net.Helpers
 
         public static Task<List<JObject>> Discover(int count, params (string, object)[] filter) =>
             Results("/discover/movie", Lists, count,
-                filter.Concat([("include_adult", (object)"false"), ("sort_by", "popularity.desc"), ("region", "US")]).ToArray());
+                filter.Concat(filter.Any(f => f.Item1 == "sort_by") ? [] : [("sort_by", (object)"popularity.desc")])
+                    .Concat([("include_adult", (object)"false"), ("region", "US")]).ToArray());
 
         /// <summary>A movie with credits and US release dates (for the rating).</summary>
         public static Task<JObject> GetMovie(long id) =>
