@@ -198,11 +198,11 @@ namespace Zune.SocialApi
 
             foreach (var artist in set.Artists.Take(AlbumArtistCount))
             {
-                var mini = new MiniArtist { Id = Guid.Parse(artist.Id), Title = artist.Title };
+                var mini = new MiniArtist { Id = Guid.Parse(artist.Id), Title = artist.Title?.Value };
                 string because = set.Because[artist.Id];
                 try
                 {
-                    var albums = await LastFM._client.Artist.GetTopAlbumsAsync(artist.Title, autocorrect: true, page: 1, itemsPerPage: 5);
+                    var albums = await LastFM._client.Artist.GetTopAlbumsAsync(artist.Title?.Value, autocorrect: true, page: 1, itemsPerPage: 5);
                     var top = albums.FirstOrDefault(a => Guid.TryParse(a.Mbid, out var g) && g != Guid.Empty
                         && !string.IsNullOrWhiteSpace(a.Name) && a.Name != "(null)");
                     if (top != null)
@@ -231,7 +231,7 @@ namespace Zune.SocialApi
 
                 try
                 {
-                    var tracks = await LastFM._client.Artist.GetTopTracksAsync(artist.Title, autocorrect: true, page: 1, itemsPerPage: 6);
+                    var tracks = await LastFM._client.Artist.GetTopTracksAsync(artist.Title?.Value, autocorrect: true, page: 1, itemsPerPage: 6);
                     foreach (var t in tracks.Where(t => Guid.TryParse(t.Mbid, out var g) && g != Guid.Empty
                                  && !string.IsNullOrWhiteSpace(t.Name)).Take(TracksPerArtist))
                     {
