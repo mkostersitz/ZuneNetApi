@@ -139,7 +139,16 @@ namespace Zune.Net.Helpers
             var seen = new HashSet<Guid>();
             while (feed.Entries.Count < GenreArtistCount && mb_genres.MoveNext())
             {
-                var results = _query.FindArtists($"tag:\"{mb_genres.Current}\"", GenreArtistCount).Results;
+                IEnumerable<ISearchResult<IArtist>> results;
+                try
+                {
+                    results = _query.FindArtists($"tag:\"{mb_genres.Current}\"", GenreArtistCount).Results;
+                }
+                catch (System.Net.Http.HttpRequestException) when (feed.Entries.Count >= 25)
+                {
+                    // MusicBrainz is busy: a shorter list beats an error page.
+                    break;
+                }
                 foreach (var result in results)
                 {
                     if (feed.Entries.Count >= GenreArtistCount)
