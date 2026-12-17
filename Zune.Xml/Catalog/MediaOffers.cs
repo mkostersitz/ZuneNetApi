@@ -13,6 +13,10 @@ namespace Zune.Xml.Catalog
         TrackInstance = 3,
         AlbumInstance = 4,
         TrackPreview = 5,
+        /// <summary>A Zune HD app's (free) Purchase offer; the media id is the catalog app id.</summary>
+        AppPurchase = 6,
+        /// <summary>A Zune HD app's media instance, what asset/location is asked to download.</summary>
+        AppInstance = 7,
     }
 
     /// <summary>
@@ -72,7 +76,7 @@ namespace Zune.Xml.Catalog
             TryParseGuid(mediaId, out var id) ? Encode(id, kind) : Guid.Empty;
 
         /// <summary>
-        /// Recovers the MusicBrainz id and the kind from an offer or instance id. Accepts the
+        /// Recovers the MusicBrainz id (or app id) and the kind from an offer or instance id. Accepts the
         /// "urn:uuid:" form the Zune software sometimes uses.
         /// </summary>
         public static bool TryDecode(string offerId, out Guid mediaId, out MediaOfferKind kind)
@@ -89,7 +93,7 @@ namespace Zune.Xml.Catalog
 
             var b = id.ToByteArray();
             int k = b[7] >> 4;
-            if (k < (int)MediaOfferKind.TrackPurchase || k > (int)MediaOfferKind.TrackPreview)
+            if (k < (int)MediaOfferKind.TrackPurchase || k > (int)MediaOfferKind.AppInstance)
                 return false;
             b[7] = (byte)((b[7] & 0x0F) | 0x40);
             for (int i = 0; i < b.Length; i++)

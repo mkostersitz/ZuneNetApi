@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Zune.Xml.Catalog;
 
 namespace Zune.Net.Catalog.Controllers.Apps
 {
@@ -16,7 +17,9 @@ namespace Zune.Net.Catalog.Controllers.Apps
     /// The marketplace's Apps pages for the Zune HD: the 62 games and apps Microsoft released
     /// (Resources/zunehd-apps.json, from Wikipedia's "List of Zune applications", CC BY-SA).
     /// The client's data schemas are in MARKETPLACEDATA.SCHEMA.XML (ZuneHDApp, ZuneHDAppData,
-    /// AppGenre, EditorialLists). Nothing can be downloaded: there are no offers.
+    /// AppGenre, EditorialLists). An app whose package (.zcp) is in the packages folder
+    /// (ZUNEHD_APPS_DIR, default /data/zunehd-apps) gets a free Purchase offer, so the app
+    /// page shows Download; commerce then points the download at apps/{id}/package.zcp here.
     /// Windows Phone apps (clientType=WinMobile 7.1) get empty lists. See docs/protocol/apps.md.
     /// </summary>
     [Route("")]
@@ -25,7 +28,7 @@ namespace Zune.Net.Catalog.Controllers.Apps
         private static readonly XNamespace A = "http://www.w3.org/2005/Atom";
 
         private record App(Guid Id, string Kind, string Title, string Developer, string Genre, DateTime? Released,
-            string Version, string Description)
+            string Version, string Description, string Package)
         {
             public string GenreId => GenreIdOf(Kind, Genre);
         }
@@ -45,7 +48,8 @@ namespace Zune.Net.Catalog.Controllers.Apps
                 (string)a["genre"],
                 DateTime.TryParse((string)a["released"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d) ? d : null,
                 (string)a["version"],
-                (string)a["description"])).ToList();
+                (string)a["description"],
+                (string)a["package"])).ToList();
             return (apps, (string)doc["source"]);
         }
 
@@ -62,6 +66,21 @@ namespace Zune.Net.Catalog.Controllers.Apps
             (kind == "game" ? "apps.games." : "apps.") + genre.ToLowerInvariant().Replace(" ", "");
 
         private static List<App> Apps => Catalog.Value.Apps;
+
+        /// <summary>Where the .zcp packages are, named as in the "package" field of zunehd-apps.json.</summary>
+        private static readonly string PackageDir =
+            Environment.GetEnvironmentVariable("ZUNEHD_APPS_DIR") is { Length: > 0 } dir ? dir : "/data/zunehd-apps";
+
+        private static string PackagePath(App app)
+        {
+            if (string.IsNullOrEmpty(app.Package))
+                return null;
+            var path = Path.Combine(PackageDir, app.Package);
+            return System.IO.File.Exists(path) ? path : null;
+        }
+
+        /// <summary>Where the Zune software downloads an app (plain HTTP, like the song previews).</summary>
+        public static string PackageUrl(Guid appId) => $"http://catalog.zune.net/v3.2/en-US/apps/{appId}/package.zcp";
 
         private bool IsWindowsPhone =>
             Request.Query["clientType"].ToString().StartsWith("WinMobile", StringComparison.OrdinalIgnoreCase)
@@ -156,7 +175,7 @@ namespace Zune.Net.Catalog.Controllers.Apps
         }
 
         /// <summary>An app's page: the app in /feed, its version in /feed/entry.</summary>
-        [HttpGet, Route("apps/{id}")]
+        [HttpGet, Route("apps/{id}"), Route("apps/{id}/latest")]
         public IActionResult Details(string id)
         {
             var app = Guid.TryParse(id, out var guid) ? Apps.FirstOrDefault(a => a.Id == guid) : null;
@@ -168,10 +187,28 @@ namespace Zune.Net.Catalog.Controllers.Apps
             AddFields(feed, app);
             feed.Add(Text("content", Describe(app)));
             feed.Add(new XElement(A + "copyright", $"© {app.Developer}"));
-            feed.Add(new XElement(A + "entry",
+            var entry = new XElement(A + "entry",
                 new XElement(A + "id", app.Id),
-                new XElement(A + "version", app.Version)));
+                new XElement(A + "version", app.Version));
+            if (PackagePath(app) != null)
+                entry.Add(new XElement(A + "url", PackageUrl(app.Id)));
+            feed.Add(entry);
             return Atom(feed);
+        }
+
+        /// <summary>
+        /// The app's package, where commerce asset/location sends the Zune software after the
+        /// (free) purchase. The software saves it in its Applications folder and syncs it to
+        /// the Zune HD.
+        /// </summary>
+        [HttpGet, HttpHead, Route("apps/{id}/package.zcp")]
+        public IActionResult Package(string id)
+        {
+            var app = Guid.TryParse(id, out var guid) ? Apps.FirstOrDefault(a => a.Id == guid) : null;
+            var path = app == null ? null : PackagePath(app);
+            if (path == null)
+                return NotFound();
+            return PhysicalFile(path, "application/x-ms-zcp", app.Package, enableRangeProcessing: true);
         }
 
         [HttpGet, Route("apps/{id}/reviews")]
@@ -214,7 +251,26 @@ namespace Zune.Net.Catalog.Controllers.Apps
                     new XElement(A + "id", app.GenreId),
                     new XElement(A + "name", app.Genre),
                     new XElement(A + "title", app.Genre))));
+            if (PackagePath(app) != null)
+                element.Add(Offers(app));
         }
+
+        /// <summary>
+        /// A free Purchase offer for the Zune HD (the client reads offers/offer with the right
+        /// fields; clientType "Zune 3.0" is its Zune device type, and a Purchase right for it
+        /// is what makes the app page show Download). All Zune HD apps were free.
+        /// </summary>
+        private static XElement Offers(App app) =>
+            new(A + "offers",
+                new XElement(A + "offer",
+                    new XElement(A + "offerId", MediaOffers.Encode(app.Id, MediaOfferKind.AppPurchase)),
+                    new XElement(A + "mediaInstanceId", MediaOffers.Encode(app.Id, MediaOfferKind.AppInstance)),
+                    new XElement(A + "clientTypes", new XElement(A + "clientType", "Zune 3.0")),
+                    new XElement(A + "paymentTypes", new XElement(A + "paymentType", "Microsoft Points")),
+                    new XElement(A + "price", "0"),
+                    new XElement(A + "displayPrice", "Free"),
+                    new XElement(A + "priceCurrencyCode", MediaOffers.PointsCurrency),
+                    new XElement(A + "licenseRight", "Purchase")));
 
         private static string Describe(App app) =>
             app.Description ?? $"{app.Genre} game for the Zune HD by {app.Developer}.";

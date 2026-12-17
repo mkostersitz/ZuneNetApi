@@ -453,6 +453,11 @@ namespace CommerceZuneNet.Controllers
                     bought.AddRange(newTracks);
                     total += points;
                 }
+                else if (kind == MediaOfferKind.AppPurchase)
+                {
+                    // Zune HD apps are free and can be downloaded again any time: nothing to
+                    // charge or record. asset/location then hands out the package.
+                }
                 else
                 {
                     return PurchaseError(400, $"Offer {offerId} can't be bought.");
