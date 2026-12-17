@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -279,7 +279,7 @@ namespace Zune.Net.Catalog.Controllers.Apps
                 feed.Add(new XElement(A + "screenshots",
                     new XElement(A + "screenshot", new XElement(A + "id", imageId))));
             feed.Add(Text("content", Describe(app)));
-            feed.Add(new XElement(A + "copyright", $"Â© {app.Developer}"));
+            feed.Add(new XElement(A + "copyright", $"© {app.Developer}"));
             var entry = new XElement(A + "entry",
                 new XElement(A + "id", app.Id),
                 new XElement(A + "version", app.Version));
