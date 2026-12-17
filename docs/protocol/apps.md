@@ -10,7 +10,12 @@ The server lists the 62 games and apps Microsoft released for the Zune HD
 (`Zune.Net.Catalog/Resources/zunehd-apps.json`, taken from Wikipedia's
 [List of Zune applications](https://en.wikipedia.org/wiki/List_of_Zune_applications),
 CC BY-SA: title, developer, genre, release date, version, and a description for apps).
-There are no pictures yet. Windows Phone lists are empty.
+Pictures are the apps' own icons: every `.zcp` holds one uncompressed square PNG or JPEG
+(mostly 240x240, a few 160, 128, 120, 96 or 64 pixels). The catalog cuts it out and serves
+it at `apps/{id}/icon`, registers `http://catalog:8080/apps/{id}/icon` (the container
+network name) in the image table, and puts that image id in `image/id` of lists, hub items
+and the app page, and in the app page's `screenshots/screenshot/id`. Windows Phone lists
+are empty.
 
 Each title's `package` field names its original `.zcp` package (`Title_version.zcp`, the
 `version` field is the package's). An app whose package is in the catalog's packages folder
