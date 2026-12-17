@@ -148,6 +148,68 @@ namespace Zune.Net.Catalog.Controllers.Video
             return ListFeed("studio-" + companyId, "movies", () => Tmdb.Discover(Size(chunkSize), ("with_companies", companyId)));
         }
 
+        // ---- Specials (tv/short) ----------------------------------------------------------
+
+        // TMDB keyword "stand-up comedy": the specials Zune listed under Videos > specials.
+        private const int StandUpKeyword = 9716;
+
+        /// <summary>Videos > specials: stand-up comedy specials, popular or newest first, or a search.</summary>
+        [HttpGet, Route("tv/short")]
+        [HttpGet, Route("tv/chart/zune/shorts")]
+        public async Task<IActionResult> Specials([FromQuery(Name = "q")] string query, [FromQuery] string orderby,
+            [FromQuery] int chunkSize = 50)
+        {
+            query = Unescape(query);
+            var feed = Feed("tv-short", "specials");
+            var movies = await LoadOrEmpty(() =>
+                !string.IsNullOrWhiteSpace(query)
+                    ? Tmdb.Search(query + " stand-up", Size(chunkSize))
+                    : (orderby ?? "").Equals("releaseDate", StringComparison.OrdinalIgnoreCase)
+                        ? Tmdb.Discover(Size(chunkSize), ("with_keywords", StandUpKeyword), ("sort_by", "primary_release_date.desc"),
+                            ("primary_release_date.lte", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("vote_count.gte", 5))
+                        : Tmdb.Discover(Size(chunkSize), ("with_keywords", StandUpKeyword)));
+            int rank = 0;
+            foreach (var movie in movies)
+                feed.Add(await ShortEntry(movie, ++rank));
+            return Atom(feed);
+        }
+
+        /// <summary>A special's page (ShortDetails reads /entry).</summary>
+        [HttpGet, Route("tv/short/{id}")]
+        public async Task<IActionResult> Special(string id)
+        {
+            if (!Tmdb.TryParse(id, out var kind, out var movieId) || kind != Tmdb.Kind.Movie || !Tmdb.IsConfigured)
+                return NotFound();
+            JObject movie;
+            try { movie = await Tmdb.GetMovie(movieId); }
+            catch (FlurlHttpException) { return NotFound(); }
+            var entry = await ShortEntry(movie, 0);
+            entry.Add(new XAttribute(XNamespace.Xmlns + "a", A));
+            return Atom(entry);
+        }
+
+        private async Task<XElement> ShortEntry(JObject movie, int rank)
+        {
+            var entry = new XElement(A + "entry",
+                new XElement(A + "id", Tmdb.ToGuid(Tmdb.Kind.Movie, (long)movie["id"])),
+                new XElement(A + "title", (string)movie["title"]),
+                new XElement(A + "sortTitle", SortTitle((string)movie["title"])),
+                Text("content", (string)movie["overview"]),
+                Date("releaseDate", (string)movie["release_date"]));
+            if (Tmdb.Rating(movie) is { } rating)
+                entry.Add(new XElement(A + "rating", rating));
+            if (movie["production_companies"] is JArray companies && companies.Count > 0)
+                entry.Add(new XElement(A + "productionCompany", (string)companies[0]["name"]));
+            if ((int?)movie["runtime"] is int minutes and > 0)
+                entry.Add(new XElement(A + "length", XmlConvert.ToString(TimeSpan.FromMinutes(minutes))));
+            if (rank > 0)
+                entry.Add(new XElement(A + "salesRank", rank));
+            await AddImage(entry, Tmdb.Poster(movie));
+            if (Tmdb.Backdrop(movie) is { } backdrop)
+                entry.Add(new XElement(A + "backgroundImage", new XElement(A + "id", (await database.AddImageAsync(backdrop)).Id)));
+            return entry;
+        }
+
         // ---- Details ----------------------------------------------------------------------
 
         /// <summary>A movie's page (MovieDetails reads /entry).</summary>

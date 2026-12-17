@@ -212,8 +212,6 @@ namespace Zune.Net.Catalog.Controllers.Video
 
         /// <summary>Hubs and lists there is no source for yet: an empty feed, not a 404.</summary>
         [HttpGet, Route("music/hub/musicVideo")]
-        [HttpGet, Route("tv/chart/zune/shorts")]
-        [HttpGet, Route("tv/short")]
         public IActionResult Empty() => Atom(Feed("empty", ""));
 
         // ---- Charts -----------------------------------------------------------------------
