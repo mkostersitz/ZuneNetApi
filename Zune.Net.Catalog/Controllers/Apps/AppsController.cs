@@ -134,8 +134,7 @@ namespace Zune.Net.Catalog.Controllers.Apps
                 start = -1;
                 for (int i = IndexOf(data, new byte[] { 0xFF, 0xD8, 0xFF }, 0); i >= 0; i = IndexOf(data, new byte[] { 0xFF, 0xD8, 0xFF }, i + 1))
                     if (data[i + 3] is 0xE0 or 0xE1 or 0xDB) { start = i; break; }
-                end = start < 0 ? -1 : IndexOf(data, new byte[] { 0xFF, 0xD9 }, start);
-                end = end < 0 ? -1 : end + 2;
+                end = start < 0 ? -1 : JpegEnd(data, start);
                 type = "image/jpeg";
             }
             if (start < 0 || end < 0)
@@ -143,6 +142,36 @@ namespace Zune.Net.Catalog.Controllers.Apps
             var icon = (data[start..end], type);
             Icons[app.Id] = icon;
             return icon;
+        }
+
+        /// <summary>
+        /// Where a JPEG ends: walks its segments to the image data, then to the end marker.
+        /// (Searching for the first end marker stops inside the EXIF thumbnail that some
+        /// icons carry, which cut off Decoder Ring, Slider Puzzle and six others.)
+        /// </summary>
+        private static int JpegEnd(byte[] data, int start)
+        {
+            int i = start + 2;
+            while (i + 3 < data.Length)
+            {
+                if (data[i] != 0xFF)
+                    return -1;
+                byte marker = data[i + 1];
+                if (marker == 0xD9)
+                    return i + 2;
+                int length = (data[i + 2] << 8) | data[i + 3];
+                if (marker != 0xDA)
+                {
+                    i += 2 + length;
+                    continue;
+                }
+                // Image data: a marker is FF not followed by 00 (stuffing) or D0-D7 (restarts).
+                int j = i + 2 + length;
+                while (j + 1 < data.Length && !(data[j] == 0xFF && data[j + 1] != 0x00 && data[j + 1] is < 0xD0 or > 0xD7))
+                    j++;
+                i = j;
+            }
+            return -1;
         }
 
         private static int IndexOf(byte[] data, byte[] pattern, int from)
