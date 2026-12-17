@@ -18,7 +18,7 @@ namespace Zune.Net.Helpers
 
         public static Feed<Artist> SearchArtists(string query, string requestPath)
         {
-            var results = _query.FindAllArtists(query, simple: true);
+            var results = FindPage(() => _query.FindArtists(query, SearchPageSize, null, true).Results);
             var updated = DateTime.Now;
             Feed<Artist> feed = new()
             {

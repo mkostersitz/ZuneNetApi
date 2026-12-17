@@ -59,6 +59,14 @@ namespace Zune.Net.Catalog.Image.Controllers
 			return await this.GetAndResizeImageAsync(imageUrl, resize, requestedWidth, contentType);
         }
 
+        // The Zune HD asks for album art by album id rather than by image id:
+        // music/album/{id}/primaryImage?width=240&height=240&resize=true
+        [HttpGet, Route("music/album/{id:guid}/primaryImage")]
+        public Task<IActionResult> AlbumImage(Guid id,
+            [FromQuery] bool resize = false, [FromQuery(Name = "width")] int? requestedWidth = null,
+            [FromQuery] string contentType = MediaTypeNames.Image.Jpeg)
+            => Image(id, resize, requestedWidth, contentType);
+
         [HttpGet, Route("music/artist/{id}/{type}")]
         public async Task<IActionResult> ArtistImage(string id, string type,
             [FromQuery] bool resize = false, [FromQuery(Name = "width")] int? requestedWidth = null,
@@ -66,9 +74,10 @@ namespace Zune.Net.Catalog.Image.Controllers
         {
             string? imageUrl = null;
 
-            // deviceBackgroundImage (the picture the Zune software puts behind an artist and
-            // sends to the player) is the same Discogs primary image. Microsoft's old catalog
-            // ids from the user's collection have no mapping, so they get 404 (no picture).
+            // deviceBackgroundImage is the picture the Zune software puts behind an artist and
+            // the Zune HD asks for over Wi-Fi (width=480); it is the same Discogs primary image.
+            // Microsoft's old catalog ids from the user's collection have no mapping, so they
+            // get 404 (no picture).
             if (type is "primaryImage" or "deviceBackgroundImage"
                 && Guid.TryParse(id, out var mbid) && !ZuneCatalogIds.IsLegacyMicrosoftId(mbid))
             {

@@ -33,6 +33,13 @@ namespace Zune.Xml.Catalog
         [XmlElement("displayPrice")]
         public string DisplayPrice { get; set; }
 
+        // The Zune HD's Marketplace reads a right's price from pointsPrice (along with
+        // licenseRight, offerId, audioEncoding, licenseType and mediaInstanceId), not from price.
+        [XmlElement("pointsPrice")]
+        public int PointsPrice { get; set; }
+
+        public bool ShouldSerializePointsPrice() => PointsPrice > 0;
+
         [XmlElement("audioEncoding")]
         public AudioEncodingEnum AudioEncoding { get; set; }
 
