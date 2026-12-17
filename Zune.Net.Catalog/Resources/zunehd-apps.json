@@ -8,7 +8,8 @@
    "genre": "Puzzle",
    "released": "2011-03-23",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "3D Picture Puzzle_1.0.zcp"
   },
   {
    "kind": "game",
@@ -17,7 +18,8 @@
    "genre": "Action",
    "released": "2010-12-16",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "A Beanstalk Tale_1.0.zcp"
   },
   {
    "kind": "game",
@@ -26,7 +28,8 @@
    "genre": "Puzzle",
    "released": "2010-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Animalgrams_1.0.zcp"
   },
   {
    "kind": "game",
@@ -35,7 +38,8 @@
    "genre": "Music",
    "released": "2009-11-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Audiosurf Tilt_1.0.zcp"
   },
   {
    "kind": "game",
@@ -44,7 +48,8 @@
    "genre": "Action",
    "released": "2011-04-01",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "BBQ Battle_1.1.zcp"
   },
   {
    "kind": "game",
@@ -53,7 +58,8 @@
    "genre": "Action",
    "released": "2011-06-23",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Bees!_1.0.zcp"
   },
   {
    "kind": "game",
@@ -62,7 +68,8 @@
    "genre": "Action",
    "released": "2010-09-30",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Castles and Cannons_1.0.zcp"
   },
   {
    "kind": "game",
@@ -71,7 +78,8 @@
    "genre": "Board",
    "released": "2009-11-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Checkers_1.0.zcp"
   },
   {
    "kind": "game",
@@ -80,7 +88,8 @@
    "genre": "Board",
    "released": "2009-11-01",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Chess_1.1.zcp"
   },
   {
    "kind": "game",
@@ -89,7 +98,8 @@
    "genre": "Puzzle",
    "released": "2011-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "ColorSpill_1.0.zcp"
   },
   {
    "kind": "game",
@@ -98,7 +108,8 @@
    "genre": "Puzzle",
    "released": "2011-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Decoder Ring_1.0.zcp"
   },
   {
    "kind": "game",
@@ -107,7 +118,8 @@
    "genre": "Puzzle",
    "released": "2010-09-30",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Dr. Optics Light Lab_1.0.zcp"
   },
   {
    "kind": "game",
@@ -116,7 +128,8 @@
    "genre": "Puzzle",
    "released": "2010-12-16",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Finger Physics_1.0.zcp"
   },
   {
    "kind": "game",
@@ -125,7 +138,8 @@
    "genre": "Action",
    "released": "2009-11-01",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Goo Splat_1.1.zcp"
   },
   {
    "kind": "game",
@@ -134,7 +148,8 @@
    "genre": "Action",
    "released": "2010-11-20",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Hairball_1.0.zcp"
   },
   {
    "kind": "game",
@@ -143,7 +158,8 @@
    "genre": "Action",
    "released": "2011-06-23",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Echoes_1.1.zcp"
   },
   {
    "kind": "game",
@@ -152,7 +168,8 @@
    "genre": "Card",
    "released": "2010-05-18",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Hearts_1.0.zcp"
   },
   {
    "kind": "game",
@@ -161,7 +178,8 @@
    "genre": "Puzzle",
    "released": "2009-09-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Hexic_1.0.zcp"
   },
   {
    "kind": "game",
@@ -170,7 +188,8 @@
    "genre": "Action",
    "released": "2010-04-27",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Labyrinth_1.0.zcp"
   },
   {
    "kind": "game",
@@ -179,7 +198,8 @@
    "genre": "Sports",
    "released": "2009-11-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Lucky Lanes Bowling_1.0.zcp"
   },
   {
    "kind": "game",
@@ -188,7 +208,8 @@
    "genre": "Music",
    "released": "2010-08-19",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Music Quiz_1.0.zcp"
   },
   {
    "kind": "game",
@@ -197,7 +218,8 @@
    "genre": "Sports",
    "released": "2011-02-18",
    "version": "1.2",
-   "description": null
+   "description": null,
+   "package": "Penalty! Flick Soccer_1.2.zcp"
   },
   {
    "kind": "game",
@@ -206,7 +228,8 @@
    "genre": "Racing",
    "released": "2009-11-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "PGR- Ferrari Edition_1.0.zcp"
   },
   {
    "kind": "game",
@@ -215,7 +238,8 @@
    "genre": "Board",
    "released": "2011-06-23",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Reversi_1.0.zcp"
   },
   {
    "kind": "game",
@@ -224,7 +248,8 @@
    "genre": "Action",
    "released": "2011-06-23",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Run and Jump_1.0.zcp"
   },
   {
    "kind": "game",
@@ -233,7 +258,8 @@
    "genre": "Action",
    "released": "2009-11-01",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Shell Game... of the Future!_1.1.zcp"
   },
   {
    "kind": "game",
@@ -242,7 +268,8 @@
    "genre": "Puzzle",
    "released": "2011-07-29",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Slider Puzzle_1.1.zcp"
   },
   {
    "kind": "game",
@@ -251,7 +278,8 @@
    "genre": "Action",
    "released": "2010-12-16",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Snowball_1.1.zcp"
   },
   {
    "kind": "game",
@@ -260,7 +288,8 @@
    "genre": "Card",
    "released": "2010-04-27",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Solitaire_1.1.zcp"
   },
   {
    "kind": "game",
@@ -269,7 +298,8 @@
    "genre": "Action",
    "released": "2009-09-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Space Battle 2_1.0.zcp"
   },
   {
    "kind": "game",
@@ -278,7 +308,8 @@
    "genre": "Card",
    "released": "2010-05-18",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Spades_1.0.zcp"
   },
   {
    "kind": "game",
@@ -287,7 +318,8 @@
    "genre": "Action",
    "released": "2011-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Splatter Bug_1.0.zcp"
   },
   {
    "kind": "game",
@@ -296,7 +328,8 @@
    "genre": "Puzzle",
    "released": "2009-09-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Sudoku_1.0.zcp"
   },
   {
    "kind": "game",
@@ -305,7 +338,8 @@
    "genre": "Puzzle",
    "released": "2011-06-23",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "SuperNova_1.0.zcp"
   },
   {
    "kind": "game",
@@ -314,7 +348,8 @@
    "genre": "Card",
    "released": "2009-11-01",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Texas Hold ''Em_1.1.zcp"
   },
   {
    "kind": "game",
@@ -323,7 +358,8 @@
    "genre": "Puzzle",
    "released": "2010-12-16",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Tiki Totems_1.1.zcp"
   },
   {
    "kind": "game",
@@ -332,7 +368,8 @@
    "genre": "Puzzle",
    "released": "2010-10-20",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Tiles_1.0.zcp"
   },
   {
    "kind": "game",
@@ -341,7 +378,8 @@
    "genre": "Action",
    "released": "2011-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Trash Throw_1.0.zcp"
   },
   {
    "kind": "game",
@@ -350,7 +388,8 @@
    "genre": "Action",
    "released": "2011-07-29",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Tug-O-War_1.0.zcp"
   },
   {
    "kind": "game",
@@ -359,7 +398,8 @@
    "genre": "Sports",
    "released": "2009-11-01",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "Vans Sk8- Pool Service_1.0.zcp"
   },
   {
    "kind": "game",
@@ -368,7 +408,8 @@
    "genre": "Action",
    "released": "2011-07-29",
    "version": "1.1",
-   "description": null
+   "description": null,
+   "package": "Vine Climb_1.1.zcp"
   },
   {
    "kind": "game",
@@ -377,7 +418,8 @@
    "genre": "Puzzle",
    "released": "2010-09-30",
    "version": "1.0",
-   "description": null
+   "description": null,
+   "package": "WordMonger_1.0.zcp"
   },
   {
    "kind": "app",
@@ -386,7 +428,8 @@
    "genre": "Utilities",
    "description": "Alarm clock function that uses the Zune HD's internal clock.",
    "released": "2010-12-16",
-   "version": "1.0"
+   "version": "1.1",
+   "package": "Alarm Clock_1.1.zcp"
   },
   {
    "kind": "app",
@@ -395,7 +438,8 @@
    "genre": "Utilities",
    "description": "Scientific and basic calculator usable in portrait and landscape modes.",
    "released": "2009-09-01",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Calculator_1.0.zcp"
   },
   {
    "kind": "app",
@@ -404,7 +448,8 @@
    "genre": "Utilities",
    "description": "Virtual calendar and scheduler.",
    "released": "2011-07-29",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Calendar_1.0.zcp"
   },
   {
    "kind": "app",
@@ -413,7 +458,8 @@
    "genre": "Utilities",
    "description": "Virtual guitar used to find power chords.",
    "released": "2010-11-17",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Chord Finder_1.0.zcp"
   },
   {
    "kind": "app",
@@ -422,7 +468,8 @@
    "genre": "Utilities",
    "description": "Virtual drum kit.",
    "released": "2010-10-20",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Drum Machine_1.0.zcp"
   },
   {
    "kind": "app",
@@ -431,7 +478,8 @@
    "genre": "Utilities",
    "description": "Displays and sends emails via Hotmail, Windows Live Messenger, Exchange, Outlook Web App, and Gmail.",
    "released": "2011-04-01",
-   "version": "1.0"
+   "version": "1.1",
+   "package": "Email_1.1.zcp"
   },
   {
    "kind": "app",
@@ -440,7 +488,8 @@
    "genre": "Social Networking",
    "description": "Facebook application.",
    "released": "2010-12-16",
-   "version": "1.0"
+   "version": "1.4",
+   "package": "Facebook_1.4.zcp"
   },
   {
    "kind": "app",
@@ -449,7 +498,8 @@
    "genre": "Entertainment",
    "description": "Show and predict collegiate and professional sports game results.",
    "released": "2011-06-23",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Fan Prediction_1.0.zcp"
   },
   {
    "kind": "app",
@@ -458,7 +508,8 @@
    "genre": "Entertainment",
    "description": "Draw images on the Zune HD touch screen. Also has a multiplayer guessing game option.",
    "released": "2011-07-29",
-   "version": "1.0"
+   "version": "1.1",
+   "package": "Fingerpaint_1.1.zcp"
   },
   {
    "kind": "app",
@@ -467,7 +518,8 @@
    "genre": "Utilities",
    "description": "Virtual spirit level that uses the Zune HD's accelerometer.",
    "released": "2011-06-23",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Level_1.0.zcp"
   },
   {
    "kind": "app",
@@ -476,7 +528,8 @@
    "genre": "Utilities",
    "description": "Virtual metronome.",
    "released": "2010-09-09",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Metronome_1.0.zcp"
   },
   {
    "kind": "app",
@@ -485,7 +538,8 @@
    "genre": "Utilities",
    "description": "Stock checker, financial news reader, and currency converter.",
    "released": "2010-07-29",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "MSN Money_1.0.zcp"
   },
   {
    "kind": "app",
@@ -494,7 +548,8 @@
    "genre": "Utilities",
    "description": "Virtual notepad.",
    "released": "2011-06-23",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Notes_1.0.zcp"
   },
   {
    "kind": "app",
@@ -503,7 +558,8 @@
    "genre": "Entertainment",
    "description": "Virtual musical keyboard.",
    "released": "2009-11-01",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Piano_1.0.zcp"
   },
   {
    "kind": "app",
@@ -512,7 +568,8 @@
    "genre": "Utilities",
    "description": "Music player that allows for the random shuffling of albums without changing the order of songs within the albums.",
    "released": "2011-02-18",
-   "version": "1.0"
+   "version": "1.1",
+   "package": "Shuffle By Album_1.1.zcp"
   },
   {
    "kind": "app",
@@ -521,7 +578,8 @@
    "genre": "Utilities",
    "description": "Stopwatch application with lap splitting and countdown timer.",
    "released": "2010-08-05",
-   "version": "1.0"
+   "version": "1.1",
+   "package": "Stopwatch_1.1.zcp"
   },
   {
    "kind": "app",
@@ -530,7 +588,8 @@
    "genre": "Social Networking",
    "description": "Twitter application.",
    "released": "2010-12-16",
-   "version": "1.0"
+   "version": "1.6",
+   "package": "Twitter_1.6.zcp"
   },
   {
    "kind": "app",
@@ -539,7 +598,8 @@
    "genre": "Utilities",
    "description": "Displays current and predicted weather conditions from MSN Weather.",
    "released": "2009-09-01",
-   "version": "1.0"
+   "version": "1.0",
+   "package": "Weather_1.0.zcp"
   },
   {
    "kind": "app",
@@ -548,7 +608,8 @@
    "genre": "Social Networking",
    "description": "Messenger application.",
    "released": "2010-11-17",
-   "version": "1.0"
+   "version": "1.4",
+   "package": "Windows Live Messenger_1.4.zcp"
   },
   {
    "kind": "app",
@@ -557,7 +618,8 @@
    "genre": "Utilities",
    "description": "E-book reader.",
    "released": "2011-02-18",
-   "version": "1.0"
+   "version": "1.2",
+   "package": "Zune Reader_1.2.zcp"
   }
  ]
 }

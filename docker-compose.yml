@@ -58,6 +58,9 @@ services:
       - "traefik.http.routers.catalog-ssl-og.entrypoints=websecure"
     environment:
       << : [*env-aspnet]
+    volumes:
+      # Zune HD app packages (.zcp), served as marketplace downloads (docs/protocol/apps.md)
+      - "${ZUNEHD_APPS_HOST_DIR:-./zunehd-apps}:/data/zunehd-apps:ro"
 
   catalog-image:
     build:
