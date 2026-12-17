@@ -14,7 +14,7 @@ namespace Zune.Net.Helpers
     {
         public static Feed<Album> SearchAlbums(string query, string requestPath)
         {
-            var results = _query.FindAllReleases(query, simple: true);
+            var results = FindPage(() => _query.FindReleases(query, SearchPageSize, null, true).Results);
             var updated = DateTime.Now;
             Feed<Album> feed = new()
             {
