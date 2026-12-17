@@ -22,6 +22,7 @@ find here**, in the same change as the code when there is code.
 | Find Album Info (FAI) redirect | [find-album-info.md](find-album-info.md) | `Zune.Net.MetaServices` |
 | Tiles and avatars | [tiles-avatar.md](tiles-avatar.md) | `Zune.Net.Tiles`, `Zune.Net.SocialApi` |
 | Inbox, messaging and social | [inbox-social.md](inbox-social.md) | `Zune.Net.Inbox`, `Zune.Net.SocialApi` |
+| Podcast feed lookup | [podcasts.md](podcasts.md) | `Zune.Net.Catalog` |
 | Device (player) sign-in over Wi-Fi | [device-sign-in.md](device-sign-in.md) | not built yet |
 
 ## How to add to this reference
