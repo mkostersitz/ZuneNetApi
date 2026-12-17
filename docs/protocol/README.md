@@ -24,6 +24,7 @@ find here**, in the same change as the code when there is code.
 | Inbox, messaging and social | [inbox-social.md](inbox-social.md) | `Zune.Net.Inbox`, `Zune.Net.SocialApi` |
 | Podcasts: feed lookup, podcast hub, categories | [podcasts.md](podcasts.md) | `Zune.Net.Catalog` |
 | Catalog data schemas the marketplace UI reads (hubs, collections; how to dump them) | [catalog-schemas.md](catalog-schemas.md) | `Zune.Net.Catalog` |
+| Help, privacy and podcast links (go.microsoft.com fwlinks, not answered) | [fwlinks.md](fwlinks.md) | none |
 | Device (player) sign-in over Wi-Fi | [device-sign-in.md](device-sign-in.md) | not built yet |
 
 ## How to add to this reference
