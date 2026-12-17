@@ -61,6 +61,10 @@ namespace Zune.Xml.Inbox
         [XmlElement("podcasturl", Namespace = "")]
         public string PodcastUrl { get; set; }
 
+        [XmlElement("mediaid", Namespace = "")]
+        public string MediaId { get; set; }
+        [XmlElement("podcastmediaid", Namespace = "")]
+        public string PodcastMediaId { get; set; }
         [XmlElement("usertile", Namespace = "")]
         public string UserTile { get; set; }
 

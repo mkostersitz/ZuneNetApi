@@ -1,6 +1,7 @@
-using Microsoft.AspNetCore.Hosting;
+﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Zune.Net;
 
 namespace Zune.Net.Inbox
 {
@@ -17,10 +18,8 @@ namespace Zune.Net.Inbox
                 {
                     webBuilder.UseStartup<Startup>();
                 })
-                .ConfigureServices((ctx, s) =>
-                {
-                    s.Configure<DB.ZuneNetContextSettings>(ctx.Configuration.GetSection("ZuneNetContext"));
-                    s.AddSingleton<DB.ZuneNetContext>();
-                });
+                // Same database setup as the other services, including storing GUIDs as
+                // strings (without it every query on a Guid field throws).
+                .ConfigureZuneDB();
     }
 }
