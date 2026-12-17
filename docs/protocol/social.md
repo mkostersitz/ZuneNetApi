@@ -98,7 +98,9 @@ FriendsLimitRecipient, AuthenticationNeeded`. *(guess)* Our server answers
 - `GET {socialapi}/members/{tag or guid}` → member entry (`zune:` profile namespace).
 - `GET .../members/{x}/usertile` → image (server redirects).
 - `GET .../members/{x}/badges` → feed.
-- Search: `GET {socialapi}/members?q={text}`.
+- Search (*confirmed*, nginx log): the PC search page sends `GET {socialapi}/{locale}/members?q={text}`
+  together with the catalog searches. Answers a feed of member entries whose Zune tag or
+  display name contains the text (up to 50).
 - Edits (`PropertyEditProfile` → `ComposerHelper.ManageProfile`):
   `POST {socialapi}/members/{own guid}/{field}` with the value, for
   `displayname` (max 15), `location` (30), `status` (60), `bio` (300).

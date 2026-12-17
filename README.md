@@ -105,14 +105,6 @@ The login service logs each sign-in request (with the password redacted) and Com
 /chart/zuneDownload/movie
 ```
 
-### Podcast hub
-```
-/music/hub/podcast
-/podcastchart/zune/podcasts
-/podcast?url={rssUrl}
-/podcastCategories/{catId}
-```
-
 ### Channel hub
 ```
 /music/channel/categories
@@ -141,7 +133,6 @@ The login service logs each sign-in request (with the password redacted) and Com
 ## Social API
 ```
 /music/artist/{mbid}/toplisteners
-/members?q={query}
 ```
 
 ## Protocol reference

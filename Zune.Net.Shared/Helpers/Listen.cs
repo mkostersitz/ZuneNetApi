@@ -103,7 +103,8 @@ namespace Zune.Net.Helpers
                 // Convert LNID to GUID just for consistency
                 Id = new Guid(ln_podcast.Value<string>("id")).ToString(),
                 Title = title,
-                FeedUrl = ln_podcast.Value<string>("rss"),
+                // Free ListenNotes plans send a "please upgrade" note instead of the address.
+                FeedUrl = ln_podcast.Value<string>("rss") is string rss && rss.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? rss : null,
                 Type = ln_podcast.Value<string>("type"),
                 Content = new Content
                 {
