@@ -104,8 +104,30 @@ FriendsLimitRecipient, AuthenticationNeeded`. *(guess)* Our server answers
   `displayname` (max 15), `location` (30), `status` (60), `bio` (300).
 - Tile/background images: `ManageProfileImage` posts an image or a resource id to
   `/members/{own guid}/{TypeName}` (not implemented yet).
-- Favorites: `POST .../members/{own guid}/playlists/BuiltIn-FavoriteTracks`, body
-  `add track {id},{id}` or `delete track ...` (not implemented yet).
+- Favorites: see the section below.
+
+## Favorite songs (`SEID_SocialApi`, `SEID_UsageData`)
+
+The profile's Favorites pivot reads `GET {socialapi}/members/{guid}/playlists/BuiltIn-FavoriteTracks`,
+an Atom feed shaped like `BuiltIn-RecentTracks` (entries with a `c:track` holding id, title,
+primary artist and album). Songs get on the list two ways:
+
+- "Add to favorites" / "Remove from favorites" (menu items on marketplace and profile songs;
+  `ComposerHelper.ManageFavorites` in ZuneShell.dll):
+  `POST {socialapi}/members/{own guid}/playlists/BuiltIn-FavoriteTracks`, text body
+  `add track {id},{id}` or `delete track {id},...`. Only tracks are supported (other media
+  types make the client skip the call). The client shows `IDS_FAVORITE(S)_MGMT_NOTIFICATION`
+  when the call succeeds.
+- The heart rating. Ratings are 0..10 (`RatingConstants`: Unrated 0, HateIt 2, LoveIt 8,
+  MaxHateIt 5, MaxLoveIt 10). ZuneService.dll reports a rating as a `trackRate` action in the
+  usage report (`POST stats.zune.net/v4.0/usage`, next to `trackPlay`, `trackSkipPlay`,
+  `trackAddToCollection`, ...). The name of the rating field inside the action is a guess
+  (`rating`, or any field ending in `rating`); the server logs the field names of a trackRate
+  it can't read. Usage actions name songs by catalog id, so only songs that the client has
+  matched to the catalog can reach the server; a ripped song with no catalog id can't.
+
+Server: love it (6..10) adds the song, hate it or unrated removes it. MongoDB collection
+`Favorites`, one document per member and song.
 
 ## Comments (`SEID_Comments`)
 
@@ -118,5 +140,6 @@ FriendsLimitRecipient, AuthenticationNeeded`. *(guess)* Our server answers
 ## Server implementation
 
 - `Zune.Net.Inbox/Controllers/MessagingController.cs`: send, list, details, READ/ACCEPT/REJECT, delete, unread count.
-- `Zune.Net.SocialApi/Controllers/MembersController.cs`: friends, profile edits, comments.
+- `Zune.Net.SocialApi/Controllers/MembersController.cs`: friends, profile edits, comments, favorites.
+- `Zune.Net.SocialApi/Controllers/StatsController.cs`: usage reports (plays, hearts).
 - MongoDB collections `Messages` (one document per recipient) and `Comments`.

@@ -51,6 +51,15 @@ namespace Zune.SocialApi
             }
         }
 
+        public void ApplyTo(FavoriteTrack fav)
+        {
+            fav.Title = Title;
+            fav.Artist = Artist;
+            fav.ArtistId = ArtistId;
+            fav.Album = Album;
+            fav.AlbumId = AlbumId;
+        }
+
         public void ApplyTo(PlayRecord play)
         {
             play.Title = Title;
