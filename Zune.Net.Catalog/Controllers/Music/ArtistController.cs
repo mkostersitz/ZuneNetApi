@@ -156,9 +156,9 @@ namespace Zune.Net.Catalog.Controllers.Music
             Feed<Album> feed = EmptyFeed<Album>(mbid, "albums");
             try
             {
-                feed.Entries = await MusicBrainz.GetArtistAlbumsByMBID(mbid, chunkSize)
-                    .Take(chunkSize ?? 20)
-                    .ToListAsync();
+                feed.Entries = (await MusicBrainz.GetArtistAlbumGroupsAsync(mbid))
+                    .Take(chunkSize ?? 100)
+                    .ToList();
             }
             catch (Exception ex) when (IsLookupFailure(ex))
             {
@@ -186,7 +186,7 @@ namespace Zune.Net.Catalog.Controllers.Music
                 "mostplayed" or
                 "playrank" => (a, b) => b.Popularity.CompareTo(a.Popularity),
                 "releasedate" or
-                _ => (a, b) => b.ReleaseDate.Year.CompareTo(a.ReleaseDate.Year)
+                _ => (a, b) => b.ReleaseDate.CompareTo(a.ReleaseDate)
             };
 
             feed.Entries.Sort(sortComparer);
