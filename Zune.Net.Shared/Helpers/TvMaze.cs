@@ -114,6 +114,16 @@ namespace Zune.Net.Helpers
             Cached("show/" + id, TimeSpan.FromHours(12), async () =>
                 JObject.Parse(await Request($"/shows/{id}?embed[]=seasons").GetStringAsync()));
 
+        /// <summary>A wide picture for a show (TVMaze "background", else "banner"), or null.</summary>
+        public static Task<string> GetWideImageUrl(long showId) =>
+            Cached("wide/" + showId, TimeSpan.FromDays(1), async () =>
+            {
+                var images = JArray.Parse(await Request($"/shows/{showId}/images").GetStringAsync()).OfType<JObject>().ToList();
+                var pick = images.Where(i => (string)i["type"] == "background").OrderByDescending(i => (bool?)i["main"] ?? false).FirstOrDefault()
+                           ?? images.FirstOrDefault(i => (string)i["type"] == "banner");
+                return (string)pick?["resolutions"]?["original"]?["url"];
+            });
+
         public static Task<List<JObject>> GetSeasonEpisodes(long seasonId) =>
             Cached("season/" + seasonId, TimeSpan.FromHours(12), async () =>
                 JArray.Parse(await Request($"/seasons/{seasonId}/episodes").GetStringAsync()).OfType<JObject>().ToList());

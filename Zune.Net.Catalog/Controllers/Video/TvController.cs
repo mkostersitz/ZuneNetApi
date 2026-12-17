@@ -26,32 +26,112 @@ namespace Zune.Net.Catalog.Controllers.Video
 
         // ---- Hubs -------------------------------------------------------------------------
 
-        /// <summary>The Videos home page features: today's most popular shows.</summary>
+        /// <summary>
+        /// The Videos home page. Like the music hub, it is organized in sections: Zune asks
+        /// music/collection/features/{link target} for each hub entry (seen in the nginx log)
+        /// and shows that feature list, so the hub is a list of feature collections.
+        /// </summary>
         [HttpGet, Route("music/hub/video")]
-        public Task<IActionResult> VideoHub() => SeriesHub("video-hub", "Videos");
+        public IActionResult VideoHub() => CollectionHub("video-hub", "Videos");
 
         /// <summary>The TV page's features.</summary>
         [HttpGet, Route("music/hub/tvShow")]
-        public Task<IActionResult> TvHub() => SeriesHub("tv-hub", "TV");
+        public IActionResult TvHub() => CollectionHub("tv-hub", "TV");
 
-        private async Task<IActionResult> SeriesHub(string id, string title)
+        private static readonly (string Id, string Title)[] HubCollections =
+        [
+            ("tv-featured", "featured"),
+            ("tv-new-episodes", "new episodes"),
+            ("tv-premieres", "new series"),
+        ];
+
+        private IActionResult CollectionHub(string id, string title)
         {
             var feed = Feed(id, title);
-            foreach (var show in (await TopShowsOrEmpty()).Take(10))
-            {
-                var showId = TvMaze.ToGuid(TvMaze.Kind.Show, (long)show["id"]).ToString();
-                var entry = new XElement(A + "entry",
-                    new XElement(A + "id", showId),
-                    new XElement(A + "title", (string)show["name"]),
-                    new XElement(A + "sortTitle", (string)show["name"]),
-                    Text("content", TvMaze.PlainText((string)show["summary"])),
+            foreach (var (collectionId, collectionTitle) in HubCollections)
+                feed.Add(new XElement(A + "entry",
+                    new XElement(A + "id", collectionId),
+                    new XElement(A + "title", collectionTitle),
                     new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
-                    new XElement(A + "link", new XElement(A + "type", "series"), new XElement(A + "target", showId)));
-                await AddImage(entry, show);
-                feed.Add(entry);
+                    new XElement(A + "link", new XElement(A + "type", "featurecollection"), new XElement(A + "target", collectionId))));
+            return Atom(feed);
+        }
+
+        /// <summary>One section of the Videos hub, as a feature list.</summary>
+        [HttpGet, Route("music/collection/features/{id}")]
+        public async Task<IActionResult> FeatureCollection(string id)
+        {
+            var collection = HubCollections.FirstOrDefault(c => c.Id == id);
+            if (collection.Id == null && TvMaze.TryParse(id, out var kind, out _) && kind == TvMaze.Kind.Show)
+                collection = ("tv-featured", "featured");   // older hub answers linked shows here
+            if (collection.Id == null)
+                return NotFound();
+
+            var feed = Feed(id, collection.Title);
+            var shows = await TopShowsOrEmpty();
+            switch (collection.Id)
+            {
+                case "tv-featured":
+                    foreach (var show in shows.Take(5))
+                        feed.Add(await ShowFeature(show, feed, wide: true));
+                    break;
+
+                case "tv-new-episodes":
+                    List<JObject> episodes;
+                    try { episodes = await TvMaze.GetTopEpisodes(); }
+                    catch (FlurlHttpException) { episodes = new(); }
+                    foreach (var episode in episodes.Take(12))
+                    {
+                        var show = (JObject)episode["show"];
+                        var target = TvMaze.ToGuid(TvMaze.Kind.Episode, (long)episode["id"]).ToString();
+                        var entry = new XElement(A + "entry",
+                            new XElement(A + "id", target),
+                            new XElement(A + "title", (string)show["name"]),
+                            Text("content", (string)episode["name"]),
+                            new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
+                            new XElement(A + "link", new XElement(A + "type", "episode"), new XElement(A + "target", target)));
+                        await AddImage(entry, TvMaze.ImageUrl(episode) != null ? episode : show);
+                        feed.Add(entry);
+                    }
+                    break;
+
+                case "tv-premieres":
+                    var cutoff = DateTime.UtcNow.AddDays(-60);
+                    var premieres = shows.Where(s => DateTime.TryParse((string)s["premiered"], out var d) && d >= cutoff).ToList();
+                    foreach (var show in (premieres.Count >= 4 ? premieres : shows.Skip(5)).Take(12))
+                        feed.Add(await ShowFeature(show, feed, wide: false));
+                    break;
             }
 
             return Atom(feed);
+        }
+
+        private async Task<XElement> ShowFeature(JObject show, XElement feed, bool wide)
+        {
+            var showId = TvMaze.ToGuid(TvMaze.Kind.Show, (long)show["id"]).ToString();
+            var entry = new XElement(A + "entry",
+                new XElement(A + "id", showId),
+                new XElement(A + "title", (string)show["name"]),
+                new XElement(A + "sortTitle", (string)show["name"]),
+                Text("content", TvMaze.PlainText((string)show["summary"])),
+                new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
+                new XElement(A + "link", new XElement(A + "type", "series"), new XElement(A + "target", showId)));
+
+            string url = null;
+            if (wide)
+            {
+                try { url = await TvMaze.GetWideImageUrl((long)show["id"]); }
+                catch (FlurlHttpException) { }
+            }
+
+            url ??= TvMaze.ImageUrl(show);
+            if (url != null)
+            {
+                var image = await database.AddImageAsync(url);
+                entry.Add(new XElement(A + "image", new XElement(A + "id", image.Id)));
+            }
+
+            return entry;
         }
 
         /// <summary>Hubs and lists there is no source for yet: an empty feed, not a 404.</summary>
@@ -60,6 +140,8 @@ namespace Zune.Net.Catalog.Controllers.Video
         [HttpGet, Route("music/hub/musicVideo")]
         [HttpGet, Route("tv/chart/zune/shorts")]
         [HttpGet, Route("tv/short")]
+        [HttpGet, Route("chart/zuneDownload/movie")]
+        [HttpGet, Route("chart/zuneRental/movie")]
         public IActionResult Empty() => Atom(Feed("empty", ""));
 
         // ---- Charts -----------------------------------------------------------------------
