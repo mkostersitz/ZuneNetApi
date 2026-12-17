@@ -145,6 +145,23 @@ namespace Zune.SocialApi.Controllers
         // BuiltIn-RecentTracks, BuiltIn-MostPlayedArtists and BuiltIn-FavoriteTracks, shaped
         // like the archived socialapi.zune.net feeds. Plays come from the member's usage
         // reports (see StatsController); favorites aren't stored yet.
+        // Plays reported before songs were looked up have only the song's id. Fill in a
+        // few of the most recent ones per request; each costs a MusicBrainz lookup.
+        private async Task FillPlayDetails(List<DB.Models.PlayRecord> plays)
+        {
+            var missing = plays.Where(p => string.IsNullOrEmpty(p.Title) && p.MediaId != Guid.Empty)
+                .Select(p => p.MediaId).Distinct().Take(8).ToList();
+            foreach (var mediaId in missing)
+            {
+                var info = await PlayDetails.LookupAsync(mediaId);
+                if (info == null)
+                    continue;
+                await _database.SetPlayDetailsAsync(mediaId, info.Title, info.Artist, info.ArtistId, info.Album, info.AlbumId);
+                foreach (var p in plays.Where(p => p.MediaId == mediaId))
+                    info.ApplyTo(p);
+            }
+        }
+
         [HttpGet("{zuneTag}/playlists/{playlist}")]
         public async Task<IActionResult> Playlist(string zuneTag, string playlist)
         {
@@ -166,19 +183,7 @@ namespace Zune.SocialApi.Controllers
                 ? new System.Collections.Generic.List<DB.Models.PlayRecord>()
                 : await _database.GetPlaysAsync(member.Id, 2000);
 
-            // Plays reported before songs were looked up have only the song's id. Fill in a
-            // few of the most recent ones per request; each costs a MusicBrainz lookup.
-            var missing = plays.Where(p => string.IsNullOrEmpty(p.Title) && p.MediaId != Guid.Empty)
-                .Select(p => p.MediaId).Distinct().Take(8).ToList();
-            foreach (var mediaId in missing)
-            {
-                var info = await PlayDetails.LookupAsync(mediaId);
-                if (info == null)
-                    continue;
-                await _database.SetPlayDetailsAsync(mediaId, info.Title, info.Artist, info.ArtistId, info.Album, info.AlbumId);
-                foreach (var p in plays.Where(p => p.MediaId == mediaId))
-                    info.ApplyTo(p);
-            }
+            await FillPlayDetails(plays);
 
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
@@ -495,7 +500,60 @@ namespace Zune.SocialApi.Controllers
                 }
             };
 
+            // Listener badges, earned from the member's play history.
+            string imageBase = $"http://{Request.Host}/en-US/members/{Uri.EscapeDataString(member.ZuneTag)}/badges/";
+            var plays = await _database.GetPlaysAsync(member.Id, 20000);
+            await FillPlayDetails(plays);
+            foreach (var b in ListenerBadges(plays, imageBase))
+                feed.Entries.Add(b);
+
             return feed;
+        }
+
+        // Plays needed for an artist or album listener badge: bronze, silver, gold.
+        static readonly int[] ArtistBadgeLevels = { 25, 100, 250 };
+        static readonly int[] AlbumBadgeLevels = { 10, 30, 75 };
+        const int MaxBadgesPerKind = 12;
+
+        static IEnumerable<Badge> ListenerBadges(IEnumerable<DB.Models.PlayRecord> plays, string imageBase)
+        {
+            var list = plays.ToList();
+            var artists = list.Where(p => p.ArtistId != Guid.Empty)
+                .GroupBy(p => p.ArtistId)
+                .Select(g => (Id: g.Key, Name: g.FirstOrDefault(p => !string.IsNullOrEmpty(p.Artist))?.Artist, Count: g.Count()));
+            var albums = list.Where(p => p.AlbumId != Guid.Empty)
+                .GroupBy(p => p.AlbumId)
+                .Select(g => (Id: g.Key, Name: g.FirstOrDefault(p => !string.IsNullOrEmpty(p.Album))?.Album, Count: g.Count()));
+
+            foreach (var b in Earned(artists, ArtistBadgeLevels, "Artist", "artist",
+                         new[] { BadgeType.ActiveArtistListener_Bronze, BadgeType.ActiveArtistListener_Silver, BadgeType.ActiveArtistListener_Gold }, imageBase))
+                yield return b;
+            foreach (var b in Earned(albums, AlbumBadgeLevels, "Album", "album",
+                         new[] { BadgeType.ActiveAlbumListener_Bronze, BadgeType.ActiveAlbumListener_Silver, BadgeType.ActiveAlbumListener_Gold }, imageBase))
+                yield return b;
+        }
+
+        static IEnumerable<Badge> Earned(IEnumerable<(Guid Id, string Name, int Count)> groups, int[] levels,
+            string mediaType, string imageKind, BadgeType[] types, string imageBase)
+        {
+            string[] metals = { "bronze", "silver", "gold" };
+            string[] titles = { "Bronze", "Silver", "Gold" };
+            foreach (var g in groups.Where(g => g.Count >= levels[0])
+                         .OrderByDescending(g => g.Count).Take(MaxBadgesPerKind))
+            {
+                int level = levels.Count(l => g.Count >= l) - 1;
+                string name = string.IsNullOrEmpty(g.Name) ? (mediaType == "Artist" ? "this artist" : "this album") : g.Name;
+                yield return new Badge
+                {
+                    Title = $"{titles[level]} {mediaType.ToLowerInvariant()} listener",
+                    TypeId = types[level],
+                    Description = level < levels.Length - 1
+                        ? $"Played {name} {g.Count} times. {levels[level + 1] - g.Count} more for {titles[level + 1].ToLowerInvariant()}."
+                        : $"Played {name} {g.Count} times.",
+                    Image = imageBase + $"{imageKind}-{metals[level]}.png",
+                    Media = new() { Id = g.Id, Type = mediaType },
+                };
+            }
         }
 
         [HttpGet("{zuneTag}/badges/{name}.png")]
