@@ -2,7 +2,6 @@ using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
 using System;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Zune.DB;
 using Zune.Net.Helpers;
@@ -58,30 +57,19 @@ namespace Zune.Net.Catalog.Controllers.Music
 
         /// <summary>
         /// The artist tiles show each entry's imageId. MusicBrainz has no pictures, and
-        /// Discogs (what artist pages use) allows too few requests for a list, so the
-        /// pictures come from Deezer by artist name, registered with image.catalog.
+        /// looking each one up here would hold the list for seconds, so every artist gets an
+        /// image entry pointing at this service's music/artist/{id}/picture, which finds the
+        /// picture (Deezer, by name) only when image.catalog asks for that tile.
         /// </summary>
         private async Task AddArtistPicturesAsync(Feed<Artist> feed)
         {
-            using var throttle = new SemaphoreSlim(6);
-            await Task.WhenAll(feed.Entries.Select(async artist =>
+            foreach (var artist in feed.Entries)
             {
-                await throttle.WaitAsync();
-                try
-                {
-                    string url = await Deezer.FindArtistPictureUrl(artist.Title?.Value);
-                    if (url != null)
-                        artist.ImageId = (await database.AddImageAsync(url)).Id;
-                }
-                catch (Exception)
-                {
-                    // A missing picture is not worth failing the list.
-                }
-                finally
-                {
-                    throttle.Release();
-                }
-            }));
+                string name = artist.Title?.Value;
+                if (string.IsNullOrWhiteSpace(name) || artist.ImageId != Guid.Empty)
+                    continue;
+                artist.ImageId = (await database.AddImageAsync(ArtistController.PictureUrl(artist.Id, name))).Id;
+            }
         }
     }
 }

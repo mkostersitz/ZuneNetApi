@@ -25,23 +25,36 @@ namespace Zune.Net.Helpers
                 return cached;
 
             string url = null;
-            try
+            for (int attempt = 0; ; attempt++)
             {
-                var result = await API_BASE.AppendPathSegments("search", "artist")
-                    .SetQueryParam("q", name)
-                    .SetQueryParam("limit", 5)
-                    .WithTimeout(10)
-                    .GetJsonAsync<JObject>();
+                JObject result;
+                try
+                {
+                    result = await API_BASE.AppendPathSegments("search", "artist")
+                        .SetQueryParam("q", name)
+                        .SetQueryParam("limit", 5)
+                        .WithTimeout(10)
+                        .GetJsonAsync<JObject>();
+                }
+                catch (FlurlHttpException)
+                {
+                    return null;   // don't remember failures
+                }
+                // Over the quota (50 requests in 5 seconds) Deezer answers 200 with an error.
+                if (result["error"] != null)
+                {
+                    if (attempt >= 2)
+                        return null;
+                    await Task.Delay(2000);
+                    continue;
+                }
                 var hits = (result["data"] as JArray)?.ToList();
                 var best = hits?.FirstOrDefault(a => Same(a.Value<string>("name"), name)) ?? hits?.FirstOrDefault();
                 url = best?.Value<string>("picture_big");
                 // Deezer's placeholder for artists without a picture has an empty hash in its path.
                 if (url != null && url.Contains("/artist//"))
                     url = null;
-            }
-            catch (FlurlHttpException)
-            {
-                return null;   // don't remember failures (rate limit, network)
+                break;
             }
 
             s_artistPictures[name] = url;
