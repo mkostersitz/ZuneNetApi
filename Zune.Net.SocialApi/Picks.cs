@@ -103,6 +103,13 @@ namespace Zune.SocialApi
         static string Norm(string name) => (name ?? "").Trim().ToLowerInvariant();
 
         /// <summary>
+        /// A MusicBrainz id: a random (version 4) GUID. Last.fm also hands out ids of its own,
+        /// name-based version 3 GUIDs, that MusicBrainz and so the catalog can't look up.
+        /// </summary>
+        internal static bool IsMusicBrainzId(string text, out Guid id) =>
+            Guid.TryParse(text, out id) && id != Guid.Empty && id.ToString("D")[14] == '4';
+
+        /// <summary>
         /// The artists to base picks on: each play counts 1, each loved or favorite song 3.
         /// Compilations and unknown artists are left out.
         /// </summary>
@@ -142,7 +149,7 @@ namespace Zune.SocialApi
                     var (name, mbidText) = list[i];
                     if (string.IsNullOrWhiteSpace(name) || known.Contains(Norm(name)) || s_notArtists.Contains(name.Trim()))
                         continue;
-                    if (!Guid.TryParse(mbidText, out var mbid) || mbid == Guid.Empty)
+                    if (!IsMusicBrainzId(mbidText, out var mbid))
                         continue;
                     double part = (0.5 + 0.5 * seeds[s].Weight / maxWeight) * (1.0 - (double)i / Math.Max(list.Count, 1));
                     if (scores.TryGetValue(mbid, out var cur))
@@ -203,7 +210,7 @@ namespace Zune.SocialApi
                 try
                 {
                     var albums = await LastFM._client.Artist.GetTopAlbumsAsync(artist.Title?.Value, autocorrect: true, page: 1, itemsPerPage: 5);
-                    var top = albums.FirstOrDefault(a => Guid.TryParse(a.Mbid, out var g) && g != Guid.Empty
+                    var top = albums.FirstOrDefault(a => IsMusicBrainzId(a.Mbid, out _)
                         && !string.IsNullOrWhiteSpace(a.Name) && a.Name != "(null)");
                     if (top != null)
                     {
@@ -232,7 +239,7 @@ namespace Zune.SocialApi
                 try
                 {
                     var tracks = await LastFM._client.Artist.GetTopTracksAsync(artist.Title?.Value, autocorrect: true, page: 1, itemsPerPage: 6);
-                    foreach (var t in tracks.Where(t => Guid.TryParse(t.Mbid, out var g) && g != Guid.Empty
+                    foreach (var t in tracks.Where(t => IsMusicBrainzId(t.Mbid, out _)
                                  && !string.IsNullOrWhiteSpace(t.Name)).Take(TracksPerArtist))
                     {
                         var track = new Track
