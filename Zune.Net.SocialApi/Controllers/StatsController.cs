@@ -38,10 +38,25 @@ namespace Zune.SocialApi.Controllers
             _logger = logger;
         }
 
-        // Recommendations aren't computed; answer with an empty feed instead of a 404.
+        // The Picks tab: artists, albums and tracks picked from the member's plays and hearts
+        // (see Picks). Channels aren't built; anything unknown or failing gets an empty feed,
+        // which the client shows as "no picks" instead of an error.
         [HttpGet("/v4.0/{locale}/members/{id}/recommendations/{kind}")]
         [HttpGet("/v4.0/members/{id}/recommendations/{kind}")]
-        public IActionResult Recommendations(string kind) => EmptyFeed(kind);
+        public async Task<IActionResult> Recommendations(string id, string kind)
+        {
+            kind = (kind ?? "").Trim('/');
+            if (kind is not ("artists" or "albums" or "tracks"))
+                return EmptyFeed(kind);
+
+            var member = await _database.GetByIdOrZuneTag(id);
+            if (member == null)
+                return EmptyFeed(kind);
+
+            var picks = await SocialApi.Picks.GetAsync(_database, member, _logger);
+            return Content(SocialApi.Picks.ToFeedXml(picks, kind, Request.Path.Value ?? ""),
+                "application/atom+xml; charset=utf-8", Encoding.UTF8);
+        }
 
         internal IActionResult EmptyFeed(string kind)
         {
