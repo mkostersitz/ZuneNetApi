@@ -2,8 +2,10 @@
 using Flurl.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Threading.Tasks;
+using Zune.Net.Catalog.Library;
 using Zune.Net.Helpers;
 using Zune.Xml.Catalog;
 
@@ -54,6 +56,34 @@ namespace Zune.Net.Catalog.Controllers.Music
 
             var bytes = await url.GetBytesAsync();
             return File(bytes, "audio/mpeg");
+        }
+
+        /// <summary>
+        /// A bought song: the server owner's own copy from the music library (see
+        /// MusicLibrary), matched by artist and title. Commerce asset/location points the
+        /// Zune software here after billing/purchaseasset. Songs the library doesn't have
+        /// download as the 30 second preview.
+        /// </summary>
+        [HttpGet, HttpHead, Route("{mbid}/song.mp3")]
+        public async Task<IActionResult> Song(Guid mbid, [FromServices] ILogger<TrackController> logger)
+        {
+            MusicLibrary.Logger ??= logger;
+            var track = MusicBrainz.GetTrackByMBID(mbid);
+            if (track == null)
+                return NotFound();
+
+            var entry = MusicLibrary.Find(track.PrimaryArtist?.Title, track.Title?.Value, track.Album?.Title,
+                (TimeSpan)track.Duration);
+            if (entry != null)
+            {
+                logger.LogInformation("song {Track} ({Artist} - {Title}) is {Path}", mbid,
+                    track.PrimaryArtist?.Title, track.Title?.Value, entry.Path);
+                return PhysicalFile(entry.Path, entry.ContentType, enableRangeProcessing: true);
+            }
+
+            logger.LogWarning("song {Track} ({Artist} - {Title}, {Album}) is not in the music library; sending the preview",
+                mbid, track.PrimaryArtist?.Title, track.Title?.Value, track.Album?.Title);
+            return await Preview(mbid);
         }
 
         [HttpGet, Route("{mbid}/similarTracks")]

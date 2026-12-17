@@ -61,6 +61,8 @@ services:
     volumes:
       # Zune HD app packages (.zcp), served as marketplace downloads (docs/protocol/apps.md)
       - "${ZUNEHD_APPS_HOST_DIR:-./zunehd-apps}:/data/zunehd-apps:ro"
+      # The server owner's own music, what bought songs download as (docs/protocol/music-downloads.md)
+      - "${ZUNE_MUSIC_HOST_DIR:-./music}:/data/music:ro"
 
   catalog-image:
     build:

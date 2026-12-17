@@ -58,7 +58,7 @@ audio file or license is delivered yet.
    `PurchaseResponse/Error/ErrorCode` and `Description`. (The exact success body Microsoft
    sent is not known; the root element name is from `ZuneService.dll`.)
 
-4. **Download and license** (not implemented yet). After a successful purchase the client
+4. **Download and license** (songs: see [music-downloads.md](music-downloads.md)). After a successful purchase the client
    queues downloads: `asset/location` (`LocationRequest` with `LocationInput`:
    `InstanceID`, `LicenseRight`, `LogToDownloadHistory`) answered by
    `LocationResponse/LocationOutputs/LocationOutput` (`DownloadUrl`,
