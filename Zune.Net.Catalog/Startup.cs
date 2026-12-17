@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +45,16 @@ namespace Zune.Net.Catalog
             app.UseRequestBuffering();
 
             app.UseCommonRouting();
+
+            // "/?prefix=..." is the search box's search-as-you-type query, but "/" is also the
+            // landing page, so send it to its own route (Controllers/Music/PrefixSearchController).
+            app.Use((context, next) =>
+            {
+                if (context.Request.Path == "/" && context.Request.Query.ContainsKey("prefix"))
+                    context.Request.Path = Controllers.Music.PrefixSearchController.RewrittenPath;
+                return next();
+            });
+
             app.UseRouting();
 
             app.UseEndpoints(endpoints =>

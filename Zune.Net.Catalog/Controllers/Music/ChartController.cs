@@ -169,5 +169,19 @@ namespace Zune.Net.Catalog.Controllers.Music
                 yield return track;
             }
         }
+    
+        // The marketplace home asks for these charts too. There is no source for music videos
+        // or playlists, so they are empty feeds rather than 404s.
+        [HttpGet, Route("musicVideos")]
+        [HttpGet, Route("playlists")]
+        [HttpGet, Route("genre/{genreZid}/musicVideos")]
+        [HttpGet, Route("genre/{genreZid}/playlists")]
+        public ActionResult<Atom.Xml.Feed<Atom.Xml.Entry>> EmptyChart() => new Atom.Xml.Feed<Atom.Xml.Entry>
+        {
+            Id = "chart",
+            Title = "chart",
+            Links = { new Atom.Xml.Link(Request.Path) },
+            Updated = System.DateTime.Now,
+        };
     }
 }
