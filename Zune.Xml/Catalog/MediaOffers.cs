@@ -53,8 +53,23 @@ namespace Zune.Xml.Catalog
             return new Guid(b);
         }
 
+        // Guid.TryParse does not exist on net35, one of this library's targets.
+        private static bool TryParseGuid(string value, out Guid id)
+        {
+#if NET35
+            id = Guid.Empty;
+            if (value == null || value.Trim().Length == 0)
+                return false;
+            try { id = new Guid(value.Trim()); return true; }
+            catch (FormatException) { return false; }
+            catch (OverflowException) { return false; }
+#else
+            return Guid.TryParse(value, out id);
+#endif
+        }
+
         public static Guid Encode(string mediaId, MediaOfferKind kind) =>
-            Guid.TryParse(mediaId, out var id) ? Encode(id, kind) : Guid.Empty;
+            TryParseGuid(mediaId, out var id) ? Encode(id, kind) : Guid.Empty;
 
         /// <summary>
         /// Recovers the MusicBrainz id and the kind from an offer or instance id. Accepts the
@@ -64,12 +79,12 @@ namespace Zune.Xml.Catalog
         {
             mediaId = Guid.Empty;
             kind = MediaOfferKind.Unknown;
-            if (string.IsNullOrWhiteSpace(offerId))
+            if (offerId == null || offerId.Trim().Length == 0)
                 return false;
             offerId = offerId.Trim();
             if (offerId.StartsWith("urn:uuid:", StringComparison.OrdinalIgnoreCase))
-                offerId = offerId[9..];
-            if (!Guid.TryParse(offerId, out var id))
+                offerId = offerId.Substring(9);
+            if (!TryParseGuid(offerId, out var id))
                 return false;
 
             var b = id.ToByteArray();
