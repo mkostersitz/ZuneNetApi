@@ -201,7 +201,7 @@ namespace Zune.Net.Catalog.Controllers.Apps
         /// (free) purchase. The software saves it in its Applications folder and syncs it to
         /// the Zune HD.
         /// </summary>
-        [HttpGet, Route("apps/{id}/package.zcp")]
+        [HttpGet, HttpHead, Route("apps/{id}/package.zcp")]
         public IActionResult Package(string id)
         {
             var app = Guid.TryParse(id, out var guid) ? Apps.FirstOrDefault(a => a.Id == guid) : null;
