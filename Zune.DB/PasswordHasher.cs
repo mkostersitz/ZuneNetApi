@@ -1,11 +1,14 @@
 using System;
 using System.Security.Cryptography;
 using System.Text;
-using Zune.DB;
 using Zune.DB.Models;
 
-namespace Zune.Net.Login.Sts
+namespace Zune.DB
 {
+    /// <summary>
+    /// PBKDF2-SHA256 password hashing for local sign-in accounts. Lives in Zune.DB so the
+    /// login service and the Linked Accounts page check passwords the same way.
+    /// </summary>
     public static class PasswordHasher
     {
         const int Iterations = 210_000;

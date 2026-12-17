@@ -299,6 +299,50 @@ services:
     environment:
       << : [*env-aspnet]
 
+  federation:
+    # Linked Accounts: link OneDrive, Spotify, YouTube, Apple Music... to a Zune account.
+    # See docs/linked-accounts.md for registering the apps and the .env names.
+    build:
+      context: ./
+      dockerfile: ./Dockerfile
+      args:
+        PROJ_NAME: Zune.Net.Federation
+    depends_on:
+      - mongodb
+      - traefik
+    networks:
+      - backend
+    ports:
+      - "8068:8080"
+    labels:
+      - "traefik.http.routers.federation.rule=Host(`accounts.${DOMAIN_ROOT}`)"
+      - "traefik.http.routers.federation-ssl.rule=Host(`accounts.${DOMAIN_ROOT}`)"
+      - "traefik.http.routers.federation-ssl.entrypoints=websecure"
+      - "traefik.http.routers.federation-ssl.tls.certresolver=letsencrypt"
+    environment:
+      << : [*env-aspnet]
+      # Checks Zune passwords and encrypts the linked services' tokens. Same key as login.
+      ZuneNetContext__DataKey: ${ZUNE_DATA_KEY:-}
+      # Lets other Zune services read tokens and add pending purchases (X-Zune-Admin-Key).
+      Federation__AdminKey: ${ZUNE_ADMIN_KEY:-}
+      # The https address people open the page at; redirect URIs are built from it.
+      Federation__PublicBaseUrl: ${FEDERATION_PUBLIC_BASE_URL:-}
+      Federation__Providers__onedrive__ClientId: ${ONEDRIVE_CLIENT_ID:-}
+      Federation__Providers__onedrive__ClientSecret: ${ONEDRIVE_CLIENT_SECRET:-}
+      Federation__Providers__spotify__ClientId: ${SPOTIFY_CLIENT_ID:-}
+      Federation__Providers__spotify__ClientSecret: ${SPOTIFY_CLIENT_SECRET:-}
+      Federation__Providers__youtube__ClientId: ${YOUTUBE_CLIENT_ID:-}
+      Federation__Providers__youtube__ClientSecret: ${YOUTUBE_CLIENT_SECRET:-}
+      Federation__Providers__amazonmusic__ClientId: ${AMAZONMUSIC_CLIENT_ID:-}
+      Federation__Providers__amazonmusic__ClientSecret: ${AMAZONMUSIC_CLIENT_SECRET:-}
+      Federation__AppleMusic__TeamId: ${APPLE_MUSIC_TEAM_ID:-}
+      Federation__AppleMusic__KeyId: ${APPLE_MUSIC_KEY_ID:-}
+      # The MusicKit .p8 key text; newlines may be written as \n.
+      Federation__AppleMusic__PrivateKey: ${APPLE_MUSIC_PRIVATE_KEY:-}
+    volumes:
+      # Keeps the page's sign-in cookies valid across restarts.
+      - "federation-keys:/data/keys"
 volumes:
   traefik-certs:
+  federation-keys:
   mongodb_data_container:

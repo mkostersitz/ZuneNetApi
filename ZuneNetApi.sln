@@ -46,6 +46,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AppleMusicSharp", "Backing\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MetaBrainz.ListenBrainz", "Backing\MetaBrainz.ListenBrainz\MetaBrainz.ListenBrainz\MetaBrainz.ListenBrainz.csproj", "{1BD6D313-83B0-4A74-9ABB-0D8ACDF3245F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Zune.Net.Federation", "Zune.Net.Federation\Zune.Net.Federation.csproj", "{695FB316-E374-44E6-8698-AB771FEE4F57}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -124,6 +126,10 @@ Global
 		{1BD6D313-83B0-4A74-9ABB-0D8ACDF3245F}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1BD6D313-83B0-4A74-9ABB-0D8ACDF3245F}.Release|Any CPU.ActiveCfg = Debug|Any CPU
 		{1BD6D313-83B0-4A74-9ABB-0D8ACDF3245F}.Release|Any CPU.Build.0 = Debug|Any CPU
+		{695FB316-E374-44E6-8698-AB771FEE4F57}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{695FB316-E374-44E6-8698-AB771FEE4F57}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{695FB316-E374-44E6-8698-AB771FEE4F57}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{695FB316-E374-44E6-8698-AB771FEE4F57}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
