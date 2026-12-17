@@ -61,6 +61,12 @@ namespace Zune.Net.Catalog.Controllers.Video
         [HttpGet, Route("music/collection/features/{id}")]
         public async Task<IActionResult> FeatureCollection(string id)
         {
+            var movieSection = MovieCollections.FirstOrDefault(c => c.Id == id);
+            if (movieSection.Id == null && Tmdb.TryParse(id, out var movieKind, out _) && movieKind == Tmdb.Kind.Movie)
+                movieSection = MovieCollections[0];   // older movie hub answers linked movies here
+            if (movieSection.Id != null)
+                return await MovieCollection(id, movieSection);
+
             var collection = HubCollections.FirstOrDefault(c => c.Id == id);
             if (collection.Id == null && TvMaze.TryParse(id, out var kind, out _) && kind == TvMaze.Kind.Show)
                 collection = ("tv-featured", "featured");   // older hub answers linked shows here
@@ -121,6 +127,54 @@ namespace Zune.Net.Catalog.Controllers.Video
                     foreach (var show in (premieres.Count >= PageSize ? premieres : shows.Skip(2 * PageSize)).Take(PageSize))
                         feed.Add(await ShowFeature(show, feed));
                     break;
+            }
+
+            return Atom(feed);
+        }
+
+        /// <summary>The Movies and Movie Trailers pages' sections, like the Videos hub.</summary>
+        internal static readonly (string Id, string Title, bool Wide)[] MovieCollections =
+        [
+            ("movie-featured", "featured", true),
+            ("movie-new", "new movies", false),
+            ("movie-coming", "coming soon", false),
+            ("trailer-featured", "featured", true),
+            ("trailer-new", "new trailers", false),
+        ];
+
+        private async Task<IActionResult> MovieCollection(string id, (string Id, string Title, bool Wide) collection)
+        {
+            var feed = Feed(id, collection.Title);
+            if (!Tmdb.IsConfigured)
+                return Atom(feed);
+            List<JObject> movies;
+            try
+            {
+                movies = collection.Id switch
+                {
+                    "movie-featured" => await Tmdb.Trending(PageSize),
+                    "movie-new" => await Tmdb.NowPlaying(PageSize * 2),
+                    "trailer-featured" => await Tmdb.Upcoming(PageSize),
+                    "trailer-new" => (await Tmdb.Upcoming(PageSize * 3)).Skip(PageSize).ToList(),
+                    _ => (await Tmdb.Upcoming(PageSize * 3)).ToList(),
+                };
+            }
+            catch (FlurlHttpException) { movies = new(); }
+
+            foreach (var movie in movies)
+            {
+                var target = Tmdb.ToGuid(Tmdb.Kind.Movie, (long)movie["id"]).ToString();
+                var entry = new XElement(A + "entry",
+                    new XElement(A + "id", target),
+                    new XElement(A + "title", (string)movie["title"]),
+                    new XElement(A + "sortTitle", (string)movie["title"]),
+                    Text("content", (string)movie["overview"]),
+                    new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
+                    new XElement(A + "link", new XElement(A + "type", "movie"), new XElement(A + "target", target)));
+                var url = (collection.Wide ? Tmdb.Backdrop(movie) : null) ?? Tmdb.Poster(movie);
+                if (url != null)
+                    entry.Add(new XElement(A + "image", new XElement(A + "id", (await database.AddImageAsync(url)).Id)));
+                feed.Add(entry);
             }
 
             return Atom(feed);

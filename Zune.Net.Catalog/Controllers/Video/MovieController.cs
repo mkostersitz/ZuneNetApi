@@ -35,13 +35,29 @@ namespace Zune.Net.Catalog.Controllers.Video
 
         // ---- Hubs and charts --------------------------------------------------------------
 
-        /// <summary>The Movies page rotator: this week's trending movies, wide pictures.</summary>
+        /// <summary>
+        /// The Movies page. Like the Videos hub, Zune asks music/collection/features/{target}
+        /// for each entry (seen in the nginx log), so the hub lists the sections that
+        /// TvController.FeatureCollection serves: the first is the rotator.
+        /// </summary>
         [HttpGet, Route("music/hub/movie")]
-        public Task<IActionResult> MovieHub() => FeatureFeed("movie-hub", "Movies", () => Tmdb.Trending(10));
+        public IActionResult MovieHub() => CollectionHub("movie-hub", "Movies", "movie-");
 
-        /// <summary>The Movie Trailers page: coming soon.</summary>
         [HttpGet, Route("music/hub/movieTrailer")]
-        public Task<IActionResult> TrailerHub() => FeatureFeed("movietrailer-hub", "Movie Trailers", () => Tmdb.Upcoming(10));
+        public IActionResult TrailerHub() => CollectionHub("movietrailer-hub", "Movie Trailers", "trailer-");
+
+        private IActionResult CollectionHub(string id, string title, string prefix)
+        {
+            var feed = Feed(id, title);
+            if (Tmdb.IsConfigured)
+                foreach (var (collectionId, collectionTitle, _) in TvController.MovieCollections.Where(c => c.Id.StartsWith(prefix)))
+                    feed.Add(new XElement(A + "entry",
+                        new XElement(A + "id", collectionId),
+                        new XElement(A + "title", collectionTitle),
+                        new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
+                        new XElement(A + "link", new XElement(A + "type", "featurecollection"), new XElement(A + "target", collectionId))));
+            return Atom(feed);
+        }
 
         /// <summary>"top purchases" on the Videos page.</summary>
         [HttpGet, Route("chart/zuneDownload/movie")]
@@ -151,29 +167,6 @@ namespace Zune.Net.Catalog.Controllers.Video
         }
 
         // ---- Building blocks --------------------------------------------------------------
-
-        private async Task<IActionResult> FeatureFeed(string id, string title, Func<Task<List<JObject>>> load)
-        {
-            var feed = Feed(id, title);
-            foreach (var movie in await LoadOrEmpty(load))
-                feed.Add(await MovieFeature(movie, feed.Elements(A + "entry").Count()));
-            return Atom(feed);
-        }
-
-        /// <summary>A movie as a hub feature, with its wide picture.</summary>
-        internal async Task<XElement> MovieFeature(JObject movie, int sequence, bool wide = true)
-        {
-            var target = Tmdb.ToGuid(Tmdb.Kind.Movie, (long)movie["id"]).ToString();
-            var entry = new XElement(A + "entry",
-                new XElement(A + "id", target),
-                new XElement(A + "title", (string)movie["title"]),
-                new XElement(A + "sortTitle", (string)movie["title"]),
-                Text("content", (string)movie["overview"]),
-                new XElement(A + "sequenceNumber", sequence),
-                new XElement(A + "link", new XElement(A + "type", "movie"), new XElement(A + "target", target)));
-            await AddImage(entry, (wide ? Tmdb.Backdrop(movie) : null) ?? Tmdb.Poster(movie));
-            return entry;
-        }
 
         private async Task<IActionResult> ListFeed(string id, string title, Func<Task<List<JObject>>> load)
         {
