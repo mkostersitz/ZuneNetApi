@@ -14,10 +14,16 @@ key, CC BY-SA) so they can be browsed.
 | Page part | Request | Result type | Server |
 | --- | --- | --- | --- |
 | Videos home (*confirmed*: 404 in the nginx log before 2026-12-17) | `GET music/hub/video` | `FeatureList` | three `featurecollection` entries: featured, new episodes, new series |
-| A Videos home section (*confirmed*: Zune asks this for each hub entry's `/link/target`, whatever its link type) | `GET music/collection/features/{id}` | `FeatureList` | each section is one page of the home page's rotator (a large tile and four small ones, from a screenshot of the original store), so five features each, with landscape pictures (TVMaze background or banner, else episode still or poster): featured (top shows), new episodes (today's, link type `episode`), new series (premiered in the last 60 days, link type `series`) |
-| Top movies, the "top purchases" list (*confirmed* request) | `GET chart/zuneDownload/movie` (`chunkSize`), `chart/zuneRental/movie` | `ChartMovieList` (`/feed/entry/movie`) | empty feed |
+| A Videos home section (*confirmed*: Zune asks this for each hub entry's `/link/target`, whatever its link type) | `GET music/collection/features/{id}` | `FeatureList` | each section is one page of the home page's rotator (a large tile and four small ones, from a screenshot of the original store), so five features each, with landscape pictures (TVMaze background or banner, else episode still or poster): featured (top shows), new episodes (today's, link type `episode`), new movies (TMDB now playing, link type `movie`, poster pictures; the strip under the rotator; falls back to TV premieres without a TMDB key) |
+| Top movies, the "top purchases" list (*confirmed* request) | `GET chart/zuneDownload/movie` (`chunkSize`), `chart/zuneRental/movie` | `ChartMovieList` (`/feed/entry/movie`: each entry wraps the movie in a `movie` element) | TMDB popular / top rated |
 | TV home features | `GET music/hub/tvShow` | `FeatureList` | same sections as the video hub |
-| Movie, trailer, music video hubs | `GET music/hub/movie`, `music/hub/movieTrailer`, `music/hub/musicVideo` | `FeatureList` | empty feed |
+| Movie and trailer hubs (*confirmed* requests) | `GET music/hub/movie`, `music/hub/movieTrailer` | `FeatureList` | TMDB trending this week / upcoming, link type `movie`, wide pictures |
+| Music video hub | `GET music/hub/musicVideo` | `FeatureList` | empty feed |
+| All movies, movie search (*confirmed* search request) | `GET movie` (`orderby`, `chunkSize`), `GET movie?q=` (escaped twice) | `MovieList` (`/feed/entry`) | popular, or now playing for `orderby=releaseDate`; search |
+| Movie page | `GET movie/{id}`, `movieTrailer/{id}` | `MovieDetails` (`/entry`): `id`, `title`, `sortTitle`, `content`, `releaseDate`, `rating`, `productionCompany`, `duration`, `image/id`, `contributors/contributor` (`name`, `roleId`, `roleName`), `genres/genre` (`id`, `title`) | US certification, runtime, director and top cast |
+| Movie genres (*confirmed* request) | `GET movieGenre` | `MovieGenreList` (`id`, `title`) | TMDB genres; movies per genre at `movieGenre/{id}/movie` (*guess*) |
+| Studios (*confirmed* request) | `GET movie/studio`, `movie/studio/{id}` (`StudioDetails`, `/entry`) | `MovieStudioList` | a fixed list of major studios; movies at `movie/studio/{id}/movie` (*guess*) |
+| Trailers | `GET movieTrailer` | `MovieTrailerList` | upcoming movies (no trailer videos) |
 | Top series | `GET tv/chart/zune/series` (`chunkSize`) | `SeriesList` | today's shows by TVMaze weight |
 | Top episodes | `GET tv/chart/zune/episodes` (`chunkSize`) | `EpisodeList` | one of today's episodes per show, same order |
 | Networks | `GET tv/network` | `NetworkList` | networks and streaming services of today's shows |
@@ -41,7 +47,9 @@ Fields the client reads (`/` is the entry):
 - **Season:** `id` (an integer, also used as the title), `releaseDate`, `episodeCount`,
   `content`, `rating`, `image/id`, `rights`, `isComplete`.
 
-Not yet handled: movies (`movie`, `movieGenre`, `movie/studio`), trailers (`movieTrailer`), and
+Movies come from TMDB (`Zune.Net.Shared/Helpers/Tmdb.cs`, key `Constants.TMDB_API_KEY`, ids `544d4442-{kind:x4}-4000-8000-{id:x12}`, kind 1 movie, 2 company). Without a key the movie lists are empty.
+
+Not yet handled:
 `media/{id}` (`TypeOfMedia`).
 
 ## Ids and images
