@@ -61,11 +61,11 @@ namespace Zune.Net.Catalog.Controllers.Video
         [HttpGet, Route("music/collection/features/{id}")]
         public async Task<IActionResult> FeatureCollection(string id)
         {
-            var movies = MovieCollections.FirstOrDefault(c => c.Id == id);
-            if (movies.Id == null && Tmdb.TryParse(id, out var movieKind, out _) && movieKind == Tmdb.Kind.Movie)
-                movies = MovieCollections[0];   // older movie hub answers linked movies here
-            if (movies.Id != null)
-                return await MovieCollection(id, movies);
+            var movieSection = MovieCollections.FirstOrDefault(c => c.Id == id);
+            if (movieSection.Id == null && Tmdb.TryParse(id, out var movieKind, out _) && movieKind == Tmdb.Kind.Movie)
+                movieSection = MovieCollections[0];   // older movie hub answers linked movies here
+            if (movieSection.Id != null)
+                return await MovieCollection(id, movieSection);
 
             var collection = HubCollections.FirstOrDefault(c => c.Id == id);
             if (collection.Id == null && TvMaze.TryParse(id, out var kind, out _) && kind == TvMaze.Kind.Show)
