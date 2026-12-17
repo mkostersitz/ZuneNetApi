@@ -45,6 +45,9 @@ It can be helpful during development to run the servers directly on your dev mac
    
        public const string TD_API_KEY = "<Taddy API key>";
        public const int TD_USER_ID = <Taddy user ID>;
+   
+       // Movies (https://www.themoviedb.org/settings/api, "API Key"; may be empty)
+       public const string TMDB_API_KEY = "<TMDB API key>";
    }
    ```
    
