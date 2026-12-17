@@ -42,7 +42,7 @@ namespace Zune.Net.Catalog.Controllers.Video
         [
             ("tv-featured", "featured"),
             ("tv-new-episodes", "new episodes"),
-            ("tv-premieres", "new series"),
+            ("tv-premieres", "new movies"),
         ];
 
         private IActionResult CollectionHub(string id, string title)
@@ -95,6 +95,26 @@ namespace Zune.Net.Catalog.Controllers.Video
                     }
                     break;
 
+                case "tv-premieres" when Tmdb.IsConfigured:
+                    // The strip under the rotator is "new movies" in the original store.
+                    List<JObject> movies;
+                    try { movies = await Tmdb.NowPlaying(PageSize * 2); }
+                    catch (FlurlHttpException) { movies = new(); }
+                    foreach (var movie in movies)
+                    {
+                        var target = Tmdb.ToGuid(Tmdb.Kind.Movie, (long)movie["id"]).ToString();
+                        var entry = new XElement(A + "entry",
+                            new XElement(A + "id", target),
+                            new XElement(A + "title", (string)movie["title"]),
+                            Text("content", (string)movie["overview"]),
+                            new XElement(A + "sequenceNumber", feed.Elements(A + "entry").Count()),
+                            new XElement(A + "link", new XElement(A + "type", "movie"), new XElement(A + "target", target)));
+                        if (Tmdb.Poster(movie) is { } poster)
+                            entry.Add(new XElement(A + "image", new XElement(A + "id", (await database.AddImageAsync(poster)).Id)));
+                        feed.Add(entry);
+                    }
+                    break;
+
                 case "tv-premieres":
                     var cutoff = DateTime.UtcNow.AddDays(-60);
                     var premieres = shows.Where(s => DateTime.TryParse((string)s["premiered"], out var d) && d >= cutoff).ToList();
@@ -137,13 +157,9 @@ namespace Zune.Net.Catalog.Controllers.Video
         }
 
         /// <summary>Hubs and lists there is no source for yet: an empty feed, not a 404.</summary>
-        [HttpGet, Route("music/hub/movie")]
-        [HttpGet, Route("music/hub/movieTrailer")]
         [HttpGet, Route("music/hub/musicVideo")]
         [HttpGet, Route("tv/chart/zune/shorts")]
         [HttpGet, Route("tv/short")]
-        [HttpGet, Route("chart/zuneDownload/movie")]
-        [HttpGet, Route("chart/zuneRental/movie")]
         public IActionResult Empty() => Atom(Feed("empty", ""));
 
         // ---- Charts -----------------------------------------------------------------------
