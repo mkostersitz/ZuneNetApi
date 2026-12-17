@@ -474,7 +474,9 @@ namespace Zune.SocialApi.Controllers
                 Description = "Restore the Zune social",
                 TypeId = BadgeType.ActiveForumsBadge_Gold,
                 Title = "Necromancer",
-                Image = "https://i.imgur.com/dMwIZs8.png",
+                // Zune's image loader knows only http, res and file links: an https
+                // image makes it crash when the badge is opened. Serve it ourselves.
+                Image = $"http://{Request.Host}/en-US/members/{Uri.EscapeDataString(member.ZuneTag)}/badges/necromancer.png",
                 Media = new()
                 {
                     Id = Guid.NewGuid(),
@@ -494,6 +496,16 @@ namespace Zune.SocialApi.Controllers
             };
 
             return feed;
+        }
+
+        [HttpGet("{zuneTag}/badges/{name}.png")]
+        public IActionResult BadgeImage(string zuneTag, string name)
+        {
+            var stream = typeof(MembersController).Assembly
+                .GetManifestResourceStream($"badges/badge-{name.ToLowerInvariant()}.png");
+            if (stream == null)
+                return NotFound();
+            return File(stream, "image/png");
         }
 
         public async Task<ActionResult<Feed<Member>>> Search()
