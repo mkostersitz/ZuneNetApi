@@ -178,6 +178,38 @@ namespace Zune.SocialApi.Controllers
             }
         }
 
+        /// <summary>
+        /// The songs whose latest rating is love it (6..10; Zune sets 8). Hate it or unrated
+        /// (0..5) takes a song off again. Ratings of songs the client hasn't matched to the
+        /// catalog carry no id, only title, artist and album; those get an id made from the
+        /// names so the list can tell them apart.
+        /// </summary>
+        internal static List<DB.Models.PlayRecord> LovedSongs(IEnumerable<DB.Models.PlayRecord> ratings)
+        {
+            var latest = new Dictionary<string, (DB.Models.PlayRecord Rate, int Rating)>();
+            foreach (var r in ratings.OrderBy(r => r.Played))
+            {
+                int? rating = StatsController.RatingOf(r);
+                if (rating == null || (r.MediaId == Guid.Empty && string.IsNullOrEmpty(r.Title)))
+                    continue;
+                latest[SongKey(r)] = (r, rating.Value);
+            }
+            return latest.Values.Where(v => v.Rating > 5).Select(v => new DB.Models.PlayRecord
+            {
+                MediaId = v.Rate.MediaId != Guid.Empty ? v.Rate.MediaId : NameId(v.Rate),
+                Played = v.Rate.Played,
+                Title = v.Rate.Title, Artist = v.Rate.Artist, ArtistId = v.Rate.ArtistId,
+                Album = v.Rate.Album, AlbumId = v.Rate.AlbumId,
+            }).ToList();
+        }
+
+        private static string SongKey(DB.Models.PlayRecord r) => r.MediaId != Guid.Empty
+            ? r.MediaId.ToString()
+            : $"{r.Title}|{r.Artist}|{r.Album}".ToLowerInvariant();
+
+        private static Guid NameId(DB.Models.PlayRecord r) =>
+            new Guid(System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes("zune-song:" + SongKey(r))));
+
         // "Add to favorites" / "Remove from favorites" (ComposerHelper.ManageFavorites):
         // the client posts "add track {id},{id}" or "delete track {id},..." to its own
         // /members/{guid}/playlists/BuiltIn-FavoriteTracks. Ids are catalog track ids.
@@ -264,7 +296,8 @@ namespace Zune.SocialApi.Controllers
             List<DB.Models.PlayRecord> plays;
             if (favorites)
             {
-                // Shown newest first, like the plays; Played holds when it was added.
+                // Songs added with "Add to favorites", plus songs whose latest rating is a
+                // heart. Shown newest first, like the plays; Played holds when it was added.
                 var favs = await _database.GetFavoritesAsync(member.Id, 50);
                 await FillFavoriteDetails(favs);
                 plays = favs.Select(f => new DB.Models.PlayRecord
@@ -272,6 +305,8 @@ namespace Zune.SocialApi.Controllers
                     MediaId = f.MediaId, Played = f.Added,
                     Title = f.Title, Artist = f.Artist, ArtistId = f.ArtistId, Album = f.Album, AlbumId = f.AlbumId,
                 }).ToList();
+                plays.AddRange(LovedSongs(await _database.GetRatingsAsync(member.Id)));
+                plays = plays.OrderByDescending(p => p.Played).ToList();
             }
             else
             {

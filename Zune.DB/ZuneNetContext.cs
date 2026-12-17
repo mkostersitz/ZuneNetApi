@@ -185,6 +185,11 @@ namespace Zune.DB
             return _favoriteCollection.DeleteOneAsync(f => f.Key == key);
         }
 
+        /// <summary>The member's song ratings (trackRate usage actions), oldest first.</summary>
+        public Task<List<PlayRecord>> GetRatingsAsync(Guid memberId) =>
+            _playCollection.Find(p => p.MemberId == memberId && p.ActionType == "trackRate")
+                .SortBy(p => p.Played).ToListAsync();
+
         public Task<List<FavoriteTrack>> GetFavoritesAsync(Guid memberId, int limit) =>
             _favoriteCollection.Find(f => f.MemberId == memberId)
                 .SortByDescending(f => f.Added).Limit(limit).ToListAsync();

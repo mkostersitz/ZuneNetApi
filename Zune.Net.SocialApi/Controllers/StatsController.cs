@@ -87,45 +87,14 @@ namespace Zune.SocialApi.Controllers
                 (await PlayDetails.LookupAsync(p.MediaId))?.ApplyTo(p);
 
             await _database.AddPlaysAsync(member.Id, plays);
-            await ApplyRatings(member.Id, plays);
             _logger.LogInformation("Usage report: stored {Count} actions ({Plays} track plays)",
                 plays.Count, plays.Count(p => p.ActionType == "trackPlay"));
             return Ok();
         }
 
-        // Hearts: Zune reports a song rating as a trackRate action. Love it (6..10, Zune
-        // sets 8) puts the song on the member's Favorites; hate it (1..5) or unrated (0)
-        // takes it off again.
-        private async Task ApplyRatings(Guid memberId, List<PlayRecord> actions)
-        {
-            foreach (var a in actions.Where(a => a.ActionType == "trackRate").OrderBy(a => a.Played))
-            {
-                int? rating = RatingOf(a);
-                if (a.MediaId == Guid.Empty || rating == null)
-                {
-                    _logger.LogWarning("Usage report: trackRate without song id or rating, fields {Fields}",
-                        string.Join(",", a.Fields.Keys));
-                    continue;
-                }
-                if (rating > 5)
-                {
-                    var fav = new FavoriteTrack
-                    {
-                        MemberId = memberId, MediaId = a.MediaId, Added = a.Played, Source = "rating",
-                        Title = a.Title, Artist = a.Artist, ArtistId = a.ArtistId, Album = a.Album, AlbumId = a.AlbumId,
-                    };
-                    if (string.IsNullOrEmpty(fav.Title))
-                        (await PlayDetails.LookupAsync(a.MediaId))?.ApplyTo(fav);
-                    await _database.AddFavoriteAsync(fav);
-                }
-                else
-                {
-                    await _database.RemoveFavoriteAsync(memberId, a.MediaId);
-                }
-            }
-        }
-
-        /// <summary>The 0..10 rating of a trackRate action (the field's name is a guess).</summary>
+        // Hearts: Zune reports a song rating as a trackRate action (stored with the plays).
+        // MembersController builds the Favorites list from the latest rating of each song.
+        /// <summary>The 0..10 rating of a trackRate action (the client sends it as "rating").</summary>
         internal static int? RatingOf(PlayRecord action)
         {
             foreach (var key in new[] { "rating", "userRating", "track_rating", "track_userRating", "value", "@rating", "@value" })

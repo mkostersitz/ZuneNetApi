@@ -121,13 +121,17 @@ primary artist and album). Songs get on the list two ways:
 - The heart rating. Ratings are 0..10 (`RatingConstants`: Unrated 0, HateIt 2, LoveIt 8,
   MaxHateIt 5, MaxLoveIt 10). ZuneService.dll reports a rating as a `trackRate` action in the
   usage report (`POST stats.zune.net/v4.0/usage`, next to `trackPlay`, `trackSkipPlay`,
-  `trackAddToCollection`, ...). The name of the rating field inside the action is a guess
-  (`rating`, or any field ending in `rating`); the server logs the field names of a trackRate
-  it can't read. Usage actions name songs by catalog id, so only songs that the client has
-  matched to the catalog can reach the server; a ripped song with no catalog id can't.
+  `trackAddToCollection`, ...). Seen from the 4.8 client:
+  `<action xsi:type="trackRate">` with children `date`, `rating`, `track/title`,
+  `track/sequenceNumber`, `track/duration`, `artist/name`, `album/title`. A song the client
+  hasn't matched to the catalog has no id in it, only those names; a matched one also carries
+  its catalog id. The client sends a rating when it is set and keeps sending the same ratings
+  in later reports.
 
-Server: love it (6..10) adds the song, hate it or unrated removes it. MongoDB collection
-`Favorites`, one document per member and song.
+Server: trackRate actions are stored with the plays (`Plays`); the feed takes each song's
+latest rating, where love it (6..10) lists the song and hate it or unrated (0..5) doesn't.
+Songs without a catalog id get an id made from their names. "Add to favorites" songs are kept
+in the `Favorites` collection, one document per member and song.
 
 ## Comments (`SEID_Comments`)
 
