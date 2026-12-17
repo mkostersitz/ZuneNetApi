@@ -30,7 +30,7 @@ namespace Zune.Net.Catalog.Controllers.Podcast
                     podcast.FeedUrl = td_pod.RssUrl;
                     podcast.Content = td_pod.Description;
 
-                    await PodcastController.AddImagesToDatabase(database, podcast);
+                    await PodcastController.AddImagesToDatabase(database, podcast, this);
                 }
                 catch { }
             });

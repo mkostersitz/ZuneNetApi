@@ -695,13 +695,21 @@ namespace Zune.SocialApi.Controllers
             return File(stream, "image/png");
         }
 
+        // People search: the Zune PC's search page asks socialapi /{locale}/members?q={text}
+        // alongside the catalog searches. Matches Zune tags and display names.
+        [HttpGet("")]
         public async Task<ActionResult<Feed<Member>>> Search()
         {
             string requestUrl = Request.Scheme + "://" + Request.Host + Request.Path;
 
             if (!Request.Query.TryGetValue("q", out var queries) || queries.Count < 1)
                 return BadRequest();
-            string query = queries[0];
+            // Zune escapes the search text twice (q=the%2520pump%2520club in the nginx log),
+            // so one more unescape turns "the%20pump%20club" back into "the pump club".
+            string query = queries[0] ?? string.Empty;
+            if (query.Contains('%'))
+                query = Uri.UnescapeDataString(query);
+            query = query.Trim();
 
             var feed = new Feed<Member>
             {
@@ -719,8 +727,13 @@ namespace Zune.SocialApi.Controllers
             };
 
             var members = await _database.GetAsync();
-            foreach (var member in members.Where(m => m.ZuneTag.Contains(query, StringComparison.InvariantCultureIgnoreCase)))
-                feed.Entries.Add(member.GetXmlMember());
+            if (query.Length > 0)
+                foreach (var member in members.Where(m =>
+                             (m.ZuneTag?.Contains(query, StringComparison.InvariantCultureIgnoreCase) ?? false)
+                             || (m.DisplayName?.Contains(query, StringComparison.InvariantCultureIgnoreCase) ?? false))
+                         .OrderBy(m => m.ZuneTag, StringComparer.OrdinalIgnoreCase)
+                         .Take(50))
+                    feed.Entries.Add(member.GetXmlMember());
 
             return feed;
         }

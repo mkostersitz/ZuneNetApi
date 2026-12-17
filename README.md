@@ -45,6 +45,9 @@ It can be helpful during development to run the servers directly on your dev mac
    
        public const string TD_API_KEY = "<Taddy API key>";
        public const int TD_USER_ID = <Taddy user ID>;
+   
+       // Movies (https://www.themoviedb.org/settings/api, "API Key"; may be empty)
+       public const string TMDB_API_KEY = "<TMDB API key>";
    }
    ```
    
@@ -105,14 +108,6 @@ The login service logs each sign-in request (with the password redacted) and Com
 /chart/zuneDownload/movie
 ```
 
-### Podcast hub
-```
-/music/hub/podcast
-/podcastchart/zune/podcasts
-/podcast?url={rssUrl}
-/podcastCategories/{catId}
-```
-
 ### Channel hub
 ```
 /music/channel/categories
@@ -141,7 +136,6 @@ The login service logs each sign-in request (with the password redacted) and Com
 ## Social API
 ```
 /music/artist/{mbid}/toplisteners
-/members?q={query}
 ```
 
 ## Protocol reference

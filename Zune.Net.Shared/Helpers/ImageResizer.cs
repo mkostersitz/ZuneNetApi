@@ -20,7 +20,7 @@ public static class ImageResizer
     /// with the resized and re-encoded image.
     /// </summary>
     public static async Task<IActionResult> GetAndResizeImageAsync(this Controller controller,
-        string imageUrl, bool resize, int? width, string targetContentType, CancellationToken token = default)
+        string imageUrl, bool resize, int? width, string targetContentType, CancellationToken token = default, int? height = null)
     {
         if (string.IsNullOrEmpty(imageUrl))
             return controller.StatusCode(404);
@@ -34,7 +34,21 @@ public static class ImageResizer
             }
 
             var image = await Image.LoadAsync(await imgResponse.GetStreamAsync(), token);
-            if (width.HasValue && resize && image.Size.Width > width.Value)
+            if (width is > 0 && height is > 0 && width > height * 1.1
+                && Math.Abs((double)image.Width / image.Height - (double)width.Value / height.Value) > 0.05 * width.Value / height.Value)
+            {
+                // A landscape box (the Videos rotator asks 420x320, thumbnails 160x120): Zune
+                // stretches the picture to fill it, so crop to the box's shape first. Portrait
+                // pictures keep their top, where titles and faces are.
+                var portrait = image.Height > image.Width;
+                image.Mutate(x => x.Resize(new ResizeOptions
+                {
+                    Size = new Size(width.Value, height.Value),
+                    Mode = ResizeMode.Crop,
+                    Position = portrait ? AnchorPositionMode.Top : AnchorPositionMode.Center,
+                }));
+            }
+            else if (width.HasValue && resize && image.Size.Width > width.Value)
             {
                 // Passing height: 0 preserves aspect ratio
                 image.Mutate(x => x.Resize(width.Value, 0));
