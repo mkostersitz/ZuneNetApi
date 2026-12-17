@@ -175,6 +175,23 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     }
 
     [Fact]
+    public async Task Zune_tag_works_as_the_sign_in_name()
+    {
+        await fx.Db.UpsertLocalAccountAsync(PasswordHasher.CreateAccount("tagger@example.com", "tag-pass"));
+        await fx.Db.CreateAsync(new Zune.DB.Models.Member
+        {
+            Id = Zune.DB.Models.Member.GetGuidFromUserName("tagger@example.com"),
+            UserName = "tagger@example.com",
+            ZuneTag = "Tagger One",
+        });
+        var client = fx.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        string page = await client.GetStringAsync("/signin");
+        var response = await PostFormAsync(client, "/signin", CsrfField.Match(page).Groups[1].Value,
+            ("userName", "tagger one"), ("password", "tag-pass"));
+        Assert.Equal("/", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
     public async Task Start_sends_the_browser_to_the_provider_with_PKCE()
     {
         var client = await SignedInClientAsync("startuser");
