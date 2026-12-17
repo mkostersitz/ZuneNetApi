@@ -16,6 +16,7 @@
 
     <ItemGroup>
         <PackageReference Include="Flurl.Http" Version="3.2.4" />
+        <PackageReference Include="TagLibSharp" Version="2.3.0" />
         <ProjectReference Include="..\Backing\MetaBrainz.ListenBrainz\MetaBrainz.ListenBrainz\MetaBrainz.ListenBrainz.csproj" />
         <!--<PackageReference Include="MetaBrainz.ListenBrainz" Version="4.0.0" />-->
         

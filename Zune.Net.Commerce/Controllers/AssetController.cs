@@ -74,14 +74,34 @@ namespace CommerceZuneNet.Controllers
                     continue;
                 }
 
+                string locale = string.IsNullOrEmpty(language) ? "en-US" : language;
+
+                if (MediaOffers.TryDecode(instanceId, out var songId, out var songKind) && songKind == MediaOfferKind.TrackInstance)
+                {
+                    // A bought song (billing/purchaseasset, then this with LicenseRight
+                    // Purchase): the catalog serves the server owner's own copy of it as a
+                    // DRM-free MP3 (docs/protocol/music-downloads.md).
+                    string songUrl = $"http://catalog.zune.net/v3.2/{locale}/music/track/{songId}/song.mp3";
+                    outputs.Add(new XElement(C + "LocationOutput",
+                        new XElement(C + "InstanceID", instanceId),
+                        new XElement(C + "OfferID", MediaOffers.Encode(songId, MediaOfferKind.TrackPurchase)),
+                        new XElement(C + "KeyID", ""),
+                        new XElement(C + "DownloadUrl", songUrl),
+                        new XElement(C + "DownloadAcknowledgementUrl", ""),
+                        new XElement(C + "License", ""),
+                        new XElement(C + "LicenseRight", string.IsNullOrEmpty(right) ? "Purchase" : right),
+                        new XElement(C + "IsDownloadable", "true"),
+                        new XElement(C + "IsLicenseAvailable", "false")));
+                    _logger.LogInformation("asset/location: song {Track} at {Url}", songId, songUrl);
+                    continue;
+                }
+
                 if (!MediaOffers.TryDecode(instanceId, out var mbid, out var kind) || kind != MediaOfferKind.TrackPreview)
                 {
-                    // Downloads of bought songs aren't served yet.
                     _logger.LogWarning("asset/location: no media for instance {Instance} ({Right})", instanceId, right);
                     continue;
                 }
 
-                string locale = string.IsNullOrEmpty(language) ? "en-US" : language;
                 string url = $"http://catalog.zune.net/v3.2/{locale}/music/track/{mbid}/preview.mp3";
                 outputs.Add(new XElement(C + "LocationOutput",
                     new XElement(C + "InstanceID", instanceId),
