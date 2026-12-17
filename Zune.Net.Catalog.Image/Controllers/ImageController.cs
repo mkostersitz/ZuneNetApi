@@ -20,7 +20,8 @@ namespace Zune.Net.Catalog.Image.Controllers
         [HttpGet, Route("image/{id:guid}")]
         public async Task<IActionResult> Image(Guid id,
             [FromQuery] bool resize = false, [FromQuery(Name = "width")] int? requestedWidth = null,
-            [FromQuery] string contentType = MediaTypeNames.Image.Jpeg)
+            [FromQuery] string contentType = MediaTypeNames.Image.Jpeg,
+            [FromQuery(Name = "height")] int? requestedHeight = null)
         {
             string? imageUrl = null;
 
@@ -56,7 +57,7 @@ namespace Zune.Net.Catalog.Image.Controllers
                 imageUrl = $"https://coverartarchive.org/release/{id}/front-{width}";
             }
 
-			return await this.GetAndResizeImageAsync(imageUrl, resize, requestedWidth, contentType);
+			return await this.GetAndResizeImageAsync(imageUrl, resize, requestedWidth, contentType, height: requestedHeight);
         }
 
         // The Zune HD asks for album art by album id rather than by image id:
