@@ -35,7 +35,7 @@ key, CC BY-SA) so they can be browsed.
 | A season's episodes | `GET tv/series/{id}/seasons/{season id}/episodes` | `EpisodeList` | season id is the season's `/id`, its number |
 | Episode page | `GET tv/episode/{id}` | `EpisodeDetails`: `/entry`, `/entry/series`, `/entry/season`, `/entry/season/number` | |
 | TV search | `GET tv/series?q=` | `SeriesList` | TVMaze show search |
-| Shorts | `GET tv/chart/zune/shorts`, `tv/short` | `ShortList` | empty feed |
+| Specials (*confirmed*: `tv/short`, `tv/short?orderby=salesRank`) | `GET tv/short` (`orderby`, `q`), `tv/chart/zune/shorts`; page `tv/short/{id}` (`ShortDetails`, `/entry`: `length`, `productionCompany`, `image/id`, `backgroundImage/id`) | `ShortList` | stand-up comedy specials from TMDB (keyword 9716), movie ids |
 
 Fields the client reads (`/` is the entry):
 

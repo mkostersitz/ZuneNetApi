@@ -168,6 +168,8 @@ namespace Zune.Net.Catalog.Controllers.Video
                         ? Tmdb.Discover(Size(chunkSize), ("with_keywords", StandUpKeyword), ("sort_by", "primary_release_date.desc"),
                             ("primary_release_date.lte", DateTime.UtcNow.ToString("yyyy-MM-dd")), ("vote_count.gte", 5))
                         : Tmdb.Discover(Size(chunkSize), ("with_keywords", StandUpKeyword)));
+            if ((orderby ?? "").Equals("title", StringComparison.OrdinalIgnoreCase))
+                movies = movies.OrderBy(m => SortTitle((string)m["title"]), StringComparer.OrdinalIgnoreCase).ToList();
             int rank = 0;
             foreach (var movie in movies)
                 feed.Add(await ShortEntry(movie, ++rank));
