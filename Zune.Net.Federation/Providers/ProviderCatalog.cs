@@ -67,10 +67,10 @@ public static class ProviderCatalog
             ConsoleUrl = "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
             ProfileUrl = "https://graph.microsoft.com/v1.0/me",
             ReadProfile = j => (Str(j, "id"), Str(j, "displayName") ?? Str(j, "userPrincipalName")),
-            TestUrl = "https://graph.microsoft.com/v1.0/me/drive/special/music",
-            DescribeTest = j => j.TryGetProperty("folder", out var f) && f.TryGetProperty("childCount", out var c)
-                ? $"Music folder found with {c.GetInt32()} item(s)."
-                : "Music folder found.",
+            // The Music special folder follows the folder even if it is renamed or moved, so
+            // the test names where it actually is and what is in it.
+            TestUrl = "https://graph.microsoft.com/v1.0/me/drive/special/music?$expand=children($select=name)",
+            DescribeTest = DescribeOneDriveMusic,
         },
         new OAuthProvider
         {
@@ -154,6 +154,32 @@ public static class ProviderCatalog
         FindOAuth(key)?.Name
         ?? Subscriptions.FirstOrDefault(s => s.Key == key)?.Name
         ?? (key == AppleMusicKey ? "Apple Music" : key);
+
+    internal static string DescribeOneDriveMusic(JsonElement j)
+    {
+        string name = Str(j, "name") ?? "Music";
+        string? parent = j.TryGetProperty("parentReference", out var p) ? Str(p, "path") : null;
+        // parentReference.path looks like "/drive/root:" or "/drive/root:/Some folder".
+        string where = parent is { } path && path.IndexOf("root:", StringComparison.Ordinal) is int i and >= 0
+            ? path[(i + 5)..].TrimEnd('/') + "/" + name
+            : name;
+        if (!where.StartsWith('/'))
+            where = "/" + where;
+
+        var names = new List<string>();
+        if (j.TryGetProperty("children", out var children) && children.ValueKind == JsonValueKind.Array)
+            foreach (var child in children.EnumerateArray())
+                if (Str(child, "name") is { } n)
+                    names.Add(n);
+        long count = j.TryGetProperty("folder", out var f) ? Int(f, "childCount") : names.Count;
+
+        string text = $"Music folder is {where} with {count} item(s)";
+        if (names.Count > 0)
+            text += ": " + string.Join(", ", names.Take(5)) + (names.Count > 5 ? ", ..." : "");
+        if (j.TryGetProperty("deleted", out _))
+            text += ". It is in the recycle bin";
+        return text + ".";
+    }
 
     internal static string? Str(JsonElement j, string name) =>
         j.ValueKind == JsonValueKind.Object && j.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

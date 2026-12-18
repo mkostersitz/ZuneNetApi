@@ -108,6 +108,12 @@ public class FederationStore
         _links.UpdateOneAsync(l => l.Id == LinkedAccount.MakeId(userName, service),
             Builders<LinkedAccount>.Update.Set(l => l.LastTestResult, result).Set(l => l.LastTestAt, DateTime.UtcNow));
 
+    public Task SetOptionAsync(string userName, string service, string key, string value) =>
+        _links.UpdateOneAsync(l => l.Id == LinkedAccount.MakeId(userName, service),
+            value.Length == 0
+                ? Builders<LinkedAccount>.Update.Unset("Options." + key)
+                : Builders<LinkedAccount>.Update.Set("Options." + key, value));
+
     public Task MarkNeedsRelinkAsync(string id, string error) =>
         _links.UpdateOneAsync(l => l.Id == id,
             Builders<LinkedAccount>.Update.Set(l => l.Status, LinkStatus.NeedsRelink).Set(l => l.LastError, error));

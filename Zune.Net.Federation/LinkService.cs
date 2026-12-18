@@ -152,7 +152,7 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
             else
             {
                 var provider = ProviderCatalog.FindOAuth(service)!;
-                var (status, json) = await oauth.GetJsonAsync(provider.TestUrl, link.AccessToken!);
+                var (status, json) = await oauth.GetJsonAsync(TestUrlFor(provider, link), link.AccessToken!);
                 result = status switch
                 {
                     >= 200 and < 300 when json is { } j => "OK: " + provider.DescribeTest(j),
@@ -170,6 +170,32 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
         }
         await store.SetTestResultAsync(userName, service, result);
         return result;
+    }
+
+    /// <summary>OneDrive option: the folder that holds the user's music, instead of the Music special folder.</summary>
+    public const string MusicFolderOption = "musicFolder";
+
+    static string TestUrlFor(OAuthProvider provider, LinkedAccount link)
+    {
+        if (provider.Key == "onedrive" && link.Options.TryGetValue(MusicFolderOption, out var folder) && folder.Length > 0)
+        {
+            string path = string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
+            return $"https://graph.microsoft.com/v1.0/me/drive/root:/{path}?$expand=children($select=name)";
+        }
+        return provider.TestUrl;
+    }
+
+    /// <summary>Normalizes a OneDrive folder path typed by the user ("Music/Albums" or "/Music/Albums/").</summary>
+    public static string? NormalizeFolderPath(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return "";
+        var parts = input.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+            return "";
+        if (parts.Any(p => p is "." or ".." || p.IndexOfAny(new[] { ':', '*', '?', '"', '<', '>', '|' }) >= 0) || input.Length > 400)
+            return null;
+        return string.Join('/', parts);
     }
 
     async Task<string> TestAppleMusicAsync(LinkedAccount link)

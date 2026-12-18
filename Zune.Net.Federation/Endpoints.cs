@@ -34,6 +34,7 @@ public static partial class Endpoints
         app.MapGet("/link/{service}/callback", Callback).RequireAuthorization();
         app.MapPost("/link/{service}/test", TestLink).RequireAuthorization();
         app.MapPost("/link/{service}/unlink", Unlink).RequireAuthorization();
+        app.MapPost("/link/onedrive/folder", SetOneDriveFolder).RequireAuthorization();
         app.MapGet("/link/applemusic", AppleMusicPage).RequireAuthorization();
         app.MapPost("/link/applemusic/token", AppleMusicToken).RequireAuthorization();
 
@@ -95,6 +96,8 @@ public static partial class Endpoints
             "unlinked" => ($"{name} is unlinked and its tokens are deleted.", false),
             "unlinked-revoked" => ($"{name} is unlinked; the provider revoked the token and it is deleted here.", false),
             "tested" => ($"{name} tested. The result is in the table.", false),
+            "folder" => ("Music folder saved. Press Test to check it.", false),
+            "bad-folder" => ("That folder path isn't valid. Use a path like Music or Media/Music.", true),
             "subscriptions" => ("Your subscriptions are saved.", false),
             "purchase-added" => ("Test purchase added below. Open the store, then mark it bought or cancel it.", false),
             "purchase-bought" => ("Marked as bought.", false),
@@ -284,6 +287,13 @@ public static partial class Endpoints
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/test\" class=\"inline\">{csrf}<button class=\"secondary\">Test</button></form>");
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/unlink\" class=\"inline\">{csrf}<button class=\"secondary\">Unlink</button></form>");
             sb.Append($"<a class=\"quiet\" href=\"{E(manageUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Manage access at {E(name)}</a>");
+            if (key == "onedrive")
+            {
+                string folder = link.Options.GetValueOrDefault(LinkService.MusicFolderOption, "");
+                sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"inline\">{csrf}");
+                sb.Append($"<label class=\"quiet\">Music folder <input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\" size=\"18\"></label> ");
+                sb.Append("<button class=\"secondary\">Save</button></form>");
+            }
         }
         sb.Append("</td></tr>");
         return sb.ToString();
@@ -349,6 +359,18 @@ public static partial class Endpoints
             return Results.NotFound();
         await links.TestAsync(User(ctx).UserName, service);
         return Back("tested", service);
+    }
+
+    static async Task<IResult> SetOneDriveFolder(HttpContext ctx, IAntiforgery antiforgery, FederationStore store)
+    {
+        if (!await CsrfOk(ctx, antiforgery))
+            return Back("bad-request");
+        var form = await ctx.Request.ReadFormAsync();
+        string? folder = LinkService.NormalizeFolderPath(form["folder"]);
+        if (folder == null)
+            return Back("bad-folder");
+        await store.SetOptionAsync(User(ctx).UserName, "onedrive", LinkService.MusicFolderOption, folder);
+        return Back("folder");
     }
 
     static async Task<IResult> Unlink(string service, HttpContext ctx, IAntiforgery antiforgery, LinkService links)

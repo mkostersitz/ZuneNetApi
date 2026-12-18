@@ -28,7 +28,7 @@ public class FakeProviders : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        string url = request.RequestUri!.ToString();
+        string url = request.RequestUri!.AbsoluteUri;
         if (url == "https://accounts.spotify.com/api/token")
         {
             LastTokenAuthorization = request.Headers.Authorization?.ToString();
@@ -52,6 +52,15 @@ public class FakeProviders : HttpMessageHandler
             return request.Headers.Authorization?.Parameter is "spotify-access-1" or "spotify-access-2"
                 ? Json(new { total = 42, items = Array.Empty<object>() })
                 : new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (url == "https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
+            return Json(new { access_token = "ms-access-1", refresh_token = "ms-refresh-1", expires_in = 3600 });
+        if (url == "https://graph.microsoft.com/v1.0/me")
+            return Json(new { id = "ms-user", displayName = "Mike K" });
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/My%20Music?"))
+            return Json(new { name = "My Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 871 },
+                children = new[] { new { name = "Dire Straits" } } });
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/special/music?"))
+            return Json(new { name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
         if (url == "https://oauth2.googleapis.com/revoke")
         {
             RevokeCalls++;
@@ -89,6 +98,8 @@ public sealed class FederationFixture : IDisposable
             b.UseSetting("Federation:AdminKey", AdminKey);
             b.UseSetting("Federation:Providers:spotify:ClientId", "spotify-client");
             b.UseSetting("Federation:Providers:spotify:ClientSecret", "spotify-secret");
+            b.UseSetting("Federation:Providers:onedrive:ClientId", "onedrive-client");
+            b.UseSetting("Federation:Providers:onedrive:ClientSecret", "onedrive-secret");
             b.ConfigureTestServices(s =>
                 s.AddHttpClient<OAuthClient>().ConfigurePrimaryHttpMessageHandler(() => Providers));
         });
@@ -208,6 +219,19 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     }
 
     [Fact]
+    public void OneDrive_test_names_the_folder_it_found()
+    {
+        var json = JsonDocument.Parse("""
+            {"name":"Old Music","parentReference":{"path":"/drive/root:/Archive"},"folder":{"childCount":2},
+             "children":[{"name":"desktop.ini"},{"name":"Playlists"}]}
+            """).RootElement;
+        Assert.Equal("Music folder is /Archive/Old Music with 2 item(s): desktop.ini, Playlists.", ProviderCatalog.DescribeOneDriveMusic(json));
+
+        var atRoot = JsonDocument.Parse("""{"name":"Music","parentReference":{"path":"/drive/root:"},"folder":{"childCount":0}}""").RootElement;
+        Assert.Equal("Music folder is /Music with 0 item(s).", ProviderCatalog.DescribeOneDriveMusic(atRoot));
+    }
+
+    [Fact]
     public void Microsoft_and_Google_always_show_the_account_picker()
     {
         Assert.Equal("select_account", ProviderCatalog.FindOAuth("onedrive")!.ExtraAuthorizeParams["prompt"]);
@@ -270,6 +294,30 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         var response = await PostFormAsync(client, "/link/spotify/test", csrf);
         Assert.Equal("/?notice=tested&service=spotify", response.Headers.Location!.OriginalString);
         Assert.Contains("OK: 42 saved song(s).", await client.GetStringAsync("/"));
+    }
+
+    [Fact]
+    public async Task OneDrive_test_uses_the_chosen_music_folder()
+    {
+        var client = await SignedInClientAsync("driveuser");
+        string csrf = await CsrfAsync(client);
+        var start = await PostFormAsync(client, "/link/onedrive/start", csrf);
+        Assert.Equal("select_account", QueryHelpers.ParseQuery(start.Headers.Location!.Query)["prompt"]);
+        string state = QueryHelpers.ParseQuery(start.Headers.Location!.Query)["state"]!;
+        await client.GetAsync($"/link/onedrive/callback?code=x&state={Uri.EscapeDataString(state)}");
+
+        await PostFormAsync(client, "/link/onedrive/test", csrf);
+        Assert.Contains("Music folder is /Music 1 with 2 item(s).", await client.GetStringAsync("/"));
+
+        var bad = await PostFormAsync(client, "/link/onedrive/folder", csrf, ("folder", "../secret"));
+        Assert.Equal("/?notice=bad-folder", bad.Headers.Location!.OriginalString);
+
+        var saved = await PostFormAsync(client, "/link/onedrive/folder", csrf, ("folder", "/My Music/"));
+        Assert.Equal("/?notice=folder", saved.Headers.Location!.OriginalString);
+        await PostFormAsync(client, "/link/onedrive/test", csrf);
+        string page = await client.GetStringAsync("/");
+        Assert.Contains("Music folder is /My Music with 871 item(s): Dire Straits.", page);
+        Assert.Contains("name=\"folder\" value=\"My Music\"", page);
     }
 
     [Fact]
