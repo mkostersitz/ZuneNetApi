@@ -1,7 +1,8 @@
 # Downloading bought songs
 
-Microsoft's store files are gone, so a song bought on this server downloads as the server
-owner's own copy of it, from a folder of music files on the server.
+Microsoft's store files are gone, so a song bought on this server downloads as the
+member's own copy from their linked OneDrive ([linked-accounts.md](../linked-accounts.md)),
+else as the server owner's own copy from a folder of music files on the server.
 
 ## The flow
 
@@ -20,11 +21,19 @@ owner's own copy of it, from a folder of music files on the server.
    it carries the MusicBrainz recording id.
 3. Commerce answers with a `LocationOutput` whose `DownloadUrl` is
    `http://catalog.zune.net/v3.2/{locale}/music/track/{mbid}/song.mp3`, `IsDownloadable`
-   true and no license (the files are DRM-free).
-4. The catalog looks the recording up on MusicBrainz and matches it to a file by artist and
-   title (`Zune.Net.Catalog/Library/MusicLibrary.cs`). A song the folder doesn't have
-   downloads as its 30 second preview, and the catalog log says so
-   (`is not in the music library`).
+   true and no license (the files are DRM-free). When the request is signed in and
+   `ZUNE_ADMIN_KEY` is set, the URL also carries `?member={member id}&sig={signature}`
+   (HMAC-SHA256 of member and recording, `Zune.Net.Shared/Helpers/LinkedMedia.cs`).
+4. The catalog looks the recording up on MusicBrainz, then, in order:
+   - with a valid signature, finds the member's OneDrive song by artist and title (same
+     rules as below), asks the federation service for a download URL
+     (`/api/users/{user}/onedrive/items/{id}/download`) and streams the file through,
+     passing `Range` on so downloads can resume. The Zune software only fetches http, so it
+     never sees OneDrive's https URL.
+   - otherwise matches it to a file in the music folder
+     (`Zune.Net.Catalog/Library/MusicLibrary.cs`).
+   - A song neither has downloads as its 30 second preview, and the catalog log says so
+     (`is not in the music library`).
 
 ## The music folder
 

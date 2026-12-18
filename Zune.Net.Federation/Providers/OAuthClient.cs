@@ -155,4 +155,22 @@ public class OAuthClient(HttpClient http, IOptions<FederationOptions> options)
         }
         return ((int)response.StatusCode, json);
     }
+
+    /// <summary>
+    /// Reads the first <paramref name="length"/> bytes of a pre-authenticated download URL
+    /// (no bearer token: OneDrive's download URLs carry their own authorization).
+    /// </summary>
+    public async Task<byte[]> GetRangeAsync(string url, int length, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Range = new RangeHeaderValue(0, length - 1);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        var buffer = new byte[length];
+        int total = 0, read;
+        while (total < length && (read = await stream.ReadAsync(buffer.AsMemory(total, length - total), ct)) > 0)
+            total += read;
+        return buffer[..total];
+    }
 }

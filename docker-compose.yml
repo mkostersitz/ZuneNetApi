@@ -58,6 +58,9 @@ services:
       - "traefik.http.routers.catalog-ssl-og.entrypoints=websecure"
     environment:
       << : [*env-aspnet]
+      # Linked OneDrive songs (docs/linked-accounts.md): checks commerce's signed song URLs
+      # and asks the federation service for download links.
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
     volumes:
       # Zune HD app packages (.zcp), served as marketplace downloads (docs/protocol/apps.md)
       - "${ZUNEHD_APPS_HOST_DIR:-./zunehd-apps}:/data/zunehd-apps:ro"
@@ -113,6 +116,8 @@ services:
       - "traefik.http.routers.commerce-ssl-og.entrypoints=websecure"
     environment:
       << : [*env-aspnet]
+      # Linked OneDrive songs: signs song URLs for catalog; songs in OneDrive cost 0 points.
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
 
   inbox:
     build:

@@ -76,6 +76,11 @@ public class FederationStore
         return stored.ConvertAll(Decrypt);
     }
 
+    /// <summary>Zune accounts with a working link to <paramref name="service"/>.</summary>
+    public async Task<List<string>> ListUsersLinkedToAsync(string service) =>
+        await _links.Find(l => l.Service == service && l.Status == LinkStatus.Linked)
+            .Project(l => l.UserName).ToListAsync();
+
     public Task SaveLinkAsync(LinkedAccount link)
     {
         if (_protector == null)
