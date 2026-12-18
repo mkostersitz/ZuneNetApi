@@ -204,6 +204,14 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         Assert.Equal("S256", q["code_challenge_method"]);
         Assert.False(string.IsNullOrEmpty(q["state"]));
         Assert.Contains("user-library-read", q["scope"].ToString());
+        Assert.Equal("true", q["show_dialog"]);
+    }
+
+    [Fact]
+    public void Microsoft_and_Google_always_show_the_account_picker()
+    {
+        Assert.Equal("select_account", ProviderCatalog.FindOAuth("onedrive")!.ExtraAuthorizeParams["prompt"]);
+        Assert.Contains("select_account", ProviderCatalog.FindOAuth("youtube")!.ExtraAuthorizeParams["prompt"]);
     }
 
     [Fact]

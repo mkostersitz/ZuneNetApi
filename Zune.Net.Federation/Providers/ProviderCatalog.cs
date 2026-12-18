@@ -60,7 +60,9 @@ public static class ProviderCatalog
             AuthorizeUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
             TokenUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
             DefaultScopes = "offline_access User.Read Files.Read",
-            ExtraAuthorizeParams = new Dictionary<string, string> { ["response_mode"] = "query" },
+            // select_account: always show the account picker, so the browser's signed-in
+            // Microsoft account isn't used silently when the music lives on another one.
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["response_mode"] = "query", ["prompt"] = "select_account" },
             ManageAccessUrl = "https://account.live.com/consent/Manage",
             ConsoleUrl = "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
             ProfileUrl = "https://graph.microsoft.com/v1.0/me",
@@ -79,6 +81,8 @@ public static class ProviderCatalog
             TokenUrl = "https://accounts.spotify.com/api/token",
             DefaultScopes = "user-library-read playlist-read-private user-read-private",
             ClientAuth = ClientAuth.Basic,
+            // show_dialog: ask again (with a "Not you?" link) even if the browser already approved the app.
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["show_dialog"] = "true" },
             ManageAccessUrl = "https://www.spotify.com/account/apps/",
             ConsoleUrl = "https://developer.spotify.com/dashboard",
             ProfileUrl = "https://api.spotify.com/v1/me",
@@ -95,8 +99,9 @@ public static class ProviderCatalog
             AuthorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth",
             TokenUrl = "https://oauth2.googleapis.com/token",
             DefaultScopes = "https://www.googleapis.com/auth/youtube.readonly",
-            // offline + consent: Google only returns a refresh token on a fresh consent.
-            ExtraAuthorizeParams = new Dictionary<string, string> { ["access_type"] = "offline", ["prompt"] = "consent" },
+            // offline + consent: Google only returns a refresh token on a fresh consent;
+            // select_account shows the account picker.
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["access_type"] = "offline", ["prompt"] = "select_account consent" },
             RevokeUrl = "https://oauth2.googleapis.com/revoke",
             ManageAccessUrl = "https://myaccount.google.com/connections",
             ConsoleUrl = "https://console.cloud.google.com/apis/credentials",
