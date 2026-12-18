@@ -28,7 +28,10 @@ namespace Zune.DB.Models
     /// One file (or folder) from a Zune account's linked OneDrive, as indexed by the Linked
     /// Accounts service (Zune.Net.Federation). Commerce prices songs the account already has
     /// at 0 points and lists them as downloadable; catalog streams them from OneDrive.
+    /// Extra elements are ignored: federation writes these documents and may be built from
+    /// newer code than catalog and commerce, which read them.
     /// </summary>
+    [BsonIgnoreExtraElements]
     public class OneDriveItem : SongMatcher.ICandidate
     {
         /// <summary><c>{userName}|{driveItemId}</c>.</summary>
