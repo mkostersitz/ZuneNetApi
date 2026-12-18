@@ -131,8 +131,13 @@ public class FakeMatcher() : MusicBrainzMatcher(Microsoft.Extensions.Logging.Abs
 {
     public static readonly Guid MoneyForNothing = Guid.Parse("5e8c2a5a-6d0c-4b2f-9c39-c1a3d5c3a001");
 
+    /// <summary>Answer like a rate-limited MusicBrainz.</summary>
+    public bool Busy;
+
     public override Task MatchAsync(Zune.DB.Models.OneDriveItem song, CancellationToken ct)
     {
+        if (Busy)
+            throw new MusicBrainzBusyException(new HttpRequestException("MusicBrainz still busy after 3 retries"));
         song.MatchedAt = DateTime.UtcNow;
         if (song.Title == "Money for Nothing")
         {
@@ -391,11 +396,15 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         }
 
         int deltaCalls = fx.Providers.MusicDeltaCalls;
+        // MusicBrainz is rate limiting: songs are indexed, and lookups wait for the next scan.
+        var matcher = (FakeMatcher)fx.Factory.Services.GetRequiredService<MusicBrainzMatcher>();
+        matcher.Busy = true;
         var first = await ScanAsync();
+        matcher.Busy = false;
         Assert.Null(first.Error);
         Assert.Equal(4, first.Songs);
         Assert.Equal(0, first.Photos);
-        Assert.Equal(1, first.Matched);
+        Assert.Equal(0, first.Matched);
 
         var store = fx.Factory.Services.GetRequiredService<OneDriveStore>();
         var walk = await store.GetItemAsync("indexuser", "song-2");
@@ -404,10 +413,20 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         Assert.False((await store.GetItemAsync("indexuser", "plain"))!.Protected);
         Assert.Null(await store.GetItemAsync("indexuser", "cover"));
 
+        Assert.Null((await store.GetItemAsync("indexuser", "song-1"))!.MatchState);
+
         // What catalog and commerce look up: by artist and title, and by MusicBrainz recording.
         Guid memberId = walk.MemberId;
         Assert.NotNull(await fx.Db.FindOneDriveSongAsync(memberId, "Dire Straits", "Walk of Life (Remastered)", null, TimeSpan.Zero));
         Assert.Null(await fx.Db.FindOneDriveSongAsync(memberId, "Dire Straits", "Your Latest Trick", null, TimeSpan.Zero));
+
+        // The next scan reads only what changed since the last one (song-2 deleted) and
+        // looks up the songs MusicBrainz was too busy for.
+        var second = await ScanAsync();
+        Assert.Equal(3, second.Songs);
+        Assert.Equal(1, second.Matched);
+        Assert.Equal(deltaCalls + 2, fx.Providers.MusicDeltaCalls);
+        Assert.Null(await store.GetItemAsync("indexuser", "song-2"));
         Assert.Equal("song-1", (await fx.Db.GetOneDriveSongByRecordingAsync(memberId, FakeMatcher.MoneyForNothing))!.ItemId);
         Assert.Single(await fx.Db.ListMatchedOneDriveSongsAsync(memberId));
 
@@ -419,14 +438,8 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         // DRM-protected songs aren't offered.
         Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync("/api/users/indexuser/onedrive/items/locked/download")).StatusCode);
 
-        Assert.Contains("Indexed: 4 song(s), 1 identified on MusicBrainz, 1 DRM-protected (skipped); 0 picture(s); 0 video(s).",
+        Assert.Contains("Indexed: 3 song(s), 1 identified on MusicBrainz, 1 DRM-protected (skipped); 0 picture(s); 0 video(s).",
             await client.GetStringAsync("/"));
-
-        // The next scan only reads what changed since the last one.
-        var second = await ScanAsync();
-        Assert.Equal(3, second.Songs);
-        Assert.Equal(deltaCalls + 2, fx.Providers.MusicDeltaCalls);
-        Assert.Null(await store.GetItemAsync("indexuser", "song-2"));
 
         // Unlinking forgets the index.
         await PostFormAsync(client, "/link/onedrive/unlink", csrf);
@@ -621,4 +634,20 @@ public class AppleMusicTokenTests
         // RFC 7636 appendix B.
         Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", Pkce.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"));
     }
+}
+
+public class MusicBrainzMatcherTests
+{
+    [Fact]
+    public void Rate_limits_are_recognized()
+    {
+        Assert.True(MusicBrainzMatcher.IsBusy(new HttpRequestException("MusicBrainz still busy after 3 retries: https://musicbrainz.org/ws/2/recording/")));
+        Assert.True(MusicBrainzMatcher.IsBusy(new HttpRequestException("x", null, HttpStatusCode.ServiceUnavailable)));
+        Assert.True(MusicBrainzMatcher.IsBusy(new InvalidOperationException("wrapped", new HttpRequestException("x", null, HttpStatusCode.TooManyRequests))));
+        Assert.False(MusicBrainzMatcher.IsBusy(new HttpRequestException("Name or service not known")));
+    }
+
+    [Fact]
+    public void Lucene_phrases_are_escaped() =>
+        Assert.Equal("\"AC\\\\DC \\\"Live\\\"\"", MusicBrainzMatcher.Quote("AC\\DC \"Live\""));
 }

@@ -336,7 +336,16 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
         foreach (var song in await store.ListUnmatchedSongsAsync(userName, MatchesPerScan))
         {
             ct.ThrowIfCancellationRequested();
-            await matcher.MatchAsync(song, ct);
+            try
+            {
+                await matcher.MatchAsync(song, ct);
+            }
+            catch (MusicBrainzBusyException)
+            {
+                // Rate limited: this song and the rest wait for the next scan (30 minutes).
+                log.LogInformation("MusicBrainz is busy; the rest of {User}'s OneDrive songs wait for the next scan", userName);
+                return;
+            }
             await store.SaveItemAsync(song);
         }
     }
