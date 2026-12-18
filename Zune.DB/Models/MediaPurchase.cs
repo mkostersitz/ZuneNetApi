@@ -28,6 +28,9 @@ namespace Zune.DB.Models
         /// <summary>Points charged for this song (for an album, its share of the price).</summary>
         public int Points { get; set; }
         public bool BoughtAsAlbum { get; set; }
+
+        /// <summary>"onedrive" when the member already had the song in their linked OneDrive (0 points).</summary>
+        public string Source { get; set; }
         public DateTime PurchaseDate { get; set; }
     }
 }

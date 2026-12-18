@@ -6,6 +6,8 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using Zune.Net.Helpers;
+using Zune.Net.Middleware;
 using Zune.Xml.Catalog;
 
 namespace CommerceZuneNet.Controllers
@@ -79,9 +81,14 @@ namespace CommerceZuneNet.Controllers
                 if (MediaOffers.TryDecode(instanceId, out var songId, out var songKind) && songKind == MediaOfferKind.TrackInstance)
                 {
                     // A bought song (billing/purchaseasset, then this with LicenseRight
-                    // Purchase): the catalog serves the server owner's own copy of it as a
-                    // DRM-free MP3 (docs/protocol/music-downloads.md).
+                    // Purchase): the catalog serves the member's own copy from their linked
+                    // OneDrive, else the server owner's copy, as a DRM-free file
+                    // (docs/protocol/music-downloads.md). The member id and its signature
+                    // in the URL tell the catalog whose OneDrive to look in.
                     string songUrl = $"http://catalog.zune.net/v3.2/{locale}/music/track/{songId}/song.mp3";
+                    if (this.TryGetAuthedMember(out var member) && member != null
+                        && LinkedMedia.SongQuery(member.Id, songId) is { } query)
+                        songUrl += query;
                     outputs.Add(new XElement(C + "LocationOutput",
                         new XElement(C + "InstanceID", instanceId),
                         new XElement(C + "OfferID", MediaOffers.Encode(songId, MediaOfferKind.TrackPurchase)),
@@ -92,7 +99,7 @@ namespace CommerceZuneNet.Controllers
                         new XElement(C + "LicenseRight", string.IsNullOrEmpty(right) ? "Purchase" : right),
                         new XElement(C + "IsDownloadable", "true"),
                         new XElement(C + "IsLicenseAvailable", "false")));
-                    _logger.LogInformation("asset/location: song {Track} at {Url}", songId, songUrl);
+                    _logger.LogInformation("asset/location: song {Track} for {Member}", songId, member?.ZuneTag ?? "an unknown member");
                     continue;
                 }
 

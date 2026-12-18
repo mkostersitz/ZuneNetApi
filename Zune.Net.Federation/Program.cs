@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Zune.Net;
 using Zune.Net.Federation;
+using Zune.Net.Federation.OneDrive;
 using Zune.Net.Federation.Providers;
 
 // Linked Accounts: a web page on the Zune server where each Zune account links the
@@ -21,6 +22,13 @@ builder.Services.AddHttpClient<OAuthClient>(c =>
 });
 builder.Services.AddTransient<LinkService>();
 builder.Services.AddHostedService<TokenRefreshService>();
+
+// Phase 1: index linked OneDrives (music, pictures, videos) for the other Zune services.
+builder.Services.AddSingleton<OneDriveStore>();
+builder.Services.AddSingleton<MusicBrainzMatcher>();
+builder.Services.AddTransient<OneDriveIndexer>();
+builder.Services.AddSingleton<OneDriveIndexService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<OneDriveIndexService>());
 
 string? keysDirectory = builder.Configuration["Federation:KeysDirectory"];
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Zune.Net.Federation");
@@ -69,9 +77,13 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 var app = builder.Build();
 
+// MusicBrainz lookups for OneDrive songs share the other services' client settings and cache.
+Zune.Net.Helpers.MusicBrainz.Initialize(app.Environment);
+
 try
 {
     await app.Services.GetRequiredService<FederationStore>().EnsureIndexesAsync();
+    await app.Services.GetRequiredService<OneDriveStore>().EnsureIndexesAsync();
 }
 catch (Exception ex) when (ex is MongoDB.Driver.MongoException or TimeoutException)
 {
