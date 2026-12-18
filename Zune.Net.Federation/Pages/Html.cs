@@ -59,7 +59,14 @@ public static class Html
         button.secondary, .button.secondary { background: #fff; color: var(--accent); }
         button.link { border: 0; background: none; padding: 0; cursor: pointer; }
         button:disabled { opacity: 0.4; cursor: default; }
-        .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 220px; }
+        .actions .manage { flex-basis: 100%; }
+        tr.has-sub td { border-bottom: 0; padding-bottom: 4px; }
+        tr.sub td { padding-top: 0; }
+        form.folders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px 12px; align-items: end; margin-bottom: 8px; }
+        form.folders label { color: var(--quiet); font-size: 13px; }
+        form.folders input { display: block; width: 100%; padding: 6px 8px; font: inherit; margin-top: 2px; }
+        @media (max-width: 720px) { form.folders { grid-template-columns: 1fr; } }
         .notice { padding: 10px 14px; background: #eef7ee; border-left: 4px solid #1a7f37; }
         .notice.error { background: #fdf0e6; border-left-color: #b35900; }
         label.check { display: block; padding: 8px 0; border-bottom: 1px solid var(--rule); }
