@@ -18,9 +18,13 @@ public class MusicBrainzMatcher(ILogger<MusicBrainzMatcher> log)
 
     /// <summary>
     /// Time between searches. MusicBrainz allows about one request a second per address, and
-    /// the catalog shares this server's address, so OneDrive lookups leave it some room.
+    /// the catalog shares this server's address: Zune pages browsing the marketplace come
+    /// first, so OneDrive lookups stay a slow background trickle.
     /// </summary>
-    public static TimeSpan Spacing { get; set; } = TimeSpan.FromSeconds(1.5);
+    public static TimeSpan Spacing { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long OneDrive lookups pause when MusicBrainz answers busy.</summary>
+    public static TimeSpan BusyPause { get; set; } = TimeSpan.FromMinutes(5);
 
     static readonly SemaphoreSlim s_gate = new(1, 1);
     static DateTime s_next = DateTime.MinValue;

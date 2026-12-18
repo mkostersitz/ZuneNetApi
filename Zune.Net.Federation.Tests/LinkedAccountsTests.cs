@@ -398,6 +398,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         int deltaCalls = fx.Providers.MusicDeltaCalls;
         // MusicBrainz is rate limiting: songs are indexed, and lookups wait for the next scan.
         var matcher = (FakeMatcher)fx.Factory.Services.GetRequiredService<MusicBrainzMatcher>();
+        MusicBrainzMatcher.BusyPause = TimeSpan.Zero;
         matcher.Busy = true;
         var first = await ScanAsync();
         matcher.Busy = false;
