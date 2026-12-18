@@ -43,7 +43,7 @@ public static class Html
         .brand span { font-size: 15px; color: var(--accent); margin-left: 6px; }
         nav { display: flex; gap: 18px; align-items: center; }
         nav a, nav button.link { color: #ddd; text-decoration: none; font-size: 14px; }
-        main { max-width: 980px; margin: 0 auto; padding: 24px 28px 60px; }
+        main { max-width: 1040px; margin: 0 auto; padding: 24px 28px 60px; }
         h1 { font-weight: 300; font-size: 32px; margin: 8px 0 4px; text-transform: lowercase; }
         h2 { font-weight: 400; font-size: 20px; margin: 32px 0 8px; text-transform: lowercase; color: var(--accent); }
         p.lead { color: var(--quiet); margin-top: 0; }
@@ -51,6 +51,20 @@ public static class Html
         th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
         th { font-weight: 600; font-size: 13px; color: var(--quiet); }
         td small, .quiet { color: var(--quiet); font-size: 13px; }
+        .services { display: flex; flex-direction: column; gap: 12px; }
+        .service { background: #fff; border: 1px solid var(--rule); padding: 14px 18px; }
+        .service.linked { border-left: 4px solid var(--accent); }
+        .service-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .service-name { font-size: 18px; font-weight: 600; margin-right: 6px; }
+        .badge { font-size: 13px; margin-left: 8px; }
+        .service p.notes { color: var(--quiet); font-size: 13px; margin: 6px 0 0; }
+        .service-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+        .service-body h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--quiet); margin: 0 0 4px; }
+        .service-body p { margin: 0 0 8px; overflow-wrap: anywhere; }
+        form.folders { display: grid; grid-template-columns: 1fr; gap: 6px; }
+        form.folders label { display: grid; grid-template-columns: 80px 1fr; align-items: center; color: var(--quiet); font-size: 13px; }
+        form.folders input { font: inherit; padding: 5px 8px; border: 1px solid var(--rule); width: 100%; }
+        @media (max-width: 720px) { .service-body { grid-template-columns: 1fr; } }
         .status-linked { color: #1a7f37; font-weight: 600; }
         .status-needs-relink { color: #b35900; font-weight: 600; }
         .status-off { color: var(--quiet); }

@@ -201,7 +201,7 @@ public static partial class Endpoints
         if (!store.CanStoreTokens)
             sb.Append(Notice("This server has no ZUNE_DATA_KEY, so linking is off. Set it in .env and restart.", true));
 
-        sb.Append("<h2>sign-in services</h2><table><tr><th>Service</th><th>Status</th><th>Last test</th><th></th></tr>");
+        sb.Append("<h2>sign-in services</h2><div class=\"services\">");
         foreach (var provider in ProviderCatalog.OAuth)
             sb.Append(ServiceRow(provider.Key, provider.Name, provider.Media, provider.Notes,
                 links.GetValueOrDefault(provider.Key), oauth.ClientFor(provider) != null, store.CanStoreTokens,
@@ -211,7 +211,7 @@ public static partial class Endpoints
             "Needs an Apple Developer Program membership on the server operator. Full songs only play in Apple's player.",
             links.GetValueOrDefault(ProviderCatalog.AppleMusicKey), apple.IsConfigured, store.CanStoreTokens,
             AppleMusicTokens.ManageAccessUrl, csrf, "/link/applemusic", startIsPost: false));
-        sb.Append("</table>");
+        sb.Append("</div>");
 
         sb.Append("<h2>subscriptions without sign-in</h2>");
         sb.Append("<p class=\"quiet\">These services offer no sign-in for outside apps. Tick the ones you have; Zune uses them for \"where to watch\" and filters.</p>");
@@ -267,7 +267,7 @@ public static partial class Endpoints
         long drm = await oneDrive.CountProtectedAsync(userName);
         long photos = await oneDrive.CountAsync(userName, OneDriveKind.Photo);
         long videos = await oneDrive.CountAsync(userName, OneDriveKind.Video);
-        var sb = new StringBuilder("<br><small>");
+        var sb = new StringBuilder("<small>");
         if (states.Count == 0)
             sb.Append(queued ? "Indexing your OneDrive..." : "Not indexed yet. Press Scan now.");
         else
@@ -286,31 +286,27 @@ public static partial class Endpoints
         return sb.Append("</small>").ToString();
     }
 
+    /// <summary>
+    /// One service as a card: name and buttons on top, then the account and the last test
+    /// side by side, then (OneDrive) the folders form and the index status.
+    /// </summary>
     static string ServiceRow(string key, string name, string media, string? notes, LinkedAccount? link,
         bool configured, bool canStore, string manageUrl, string csrf, string startUrl, bool startIsPost,
         string? extraStatus = null)
     {
         var sb = new StringBuilder();
-        sb.Append($"<tr><td><strong>{E(name)}</strong><br><small>{E(media)}</small>");
-        if (notes != null)
-            sb.Append($"<br><small>{E(notes)}</small>");
-        sb.Append("</td><td>");
+        sb.Append($"<section class=\"service{(link != null ? " linked" : "")}\">");
+
+        // Header: name and what it brings on the left, status and buttons on the right.
+        sb.Append($"<div class=\"service-head\"><div><strong class=\"service-name\">{E(name)}</strong> <span class=\"quiet\">{E(media)}</span>");
         if (link != null)
         {
             string label = link.Status == LinkStatus.Linked ? "Linked" : "Link again";
-            sb.Append($"<span class=\"status-{E(link.Status)}\">{label}</span><br><small>as {E(link.DisplayName ?? link.ExternalUserId ?? "unknown")}<br>since {When(link.LinkedAt)}");
-            if (link.ExpiresAt != null)
-                sb.Append($"<br>token until {When(link.ExpiresAt)}");
-            sb.Append("</small>");
+            sb.Append($" <span class=\"badge status-{E(link.Status)}\">{label}</span>");
         }
         else
-            sb.Append(configured ? "<span class=\"status-off\">Not linked</span>" : "<span class=\"status-off\">Not set up on this server</span>");
-        sb.Append("</td><td>");
-        if (link?.LastTestResult != null)
-            sb.Append($"{E(link.LastTestResult)}<br><small>{When(link.LastTestAt)}</small>");
-        if (!string.IsNullOrEmpty(extraStatus))
-            sb.Append(extraStatus);
-        sb.Append("</td><td class=\"actions\">");
+            sb.Append(configured ? " <span class=\"badge status-off\">Not linked</span>" : " <span class=\"badge status-off\">Not set up on this server</span>");
+        sb.Append("</div><div class=\"actions\">");
         bool canLink = configured && canStore;
         string linkLabel = link == null ? "Link" : "Relink";
         if (startIsPost)
@@ -323,21 +319,45 @@ public static partial class Endpoints
         {
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/test\" class=\"inline\">{csrf}<button class=\"secondary\">Test</button></form>");
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/unlink\" class=\"inline\">{csrf}<button class=\"secondary\">Unlink</button></form>");
-            sb.Append($"<a class=\"quiet\" href=\"{E(manageUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Manage access at {E(name)}</a>");
+        }
+        sb.Append("</div></div>");
+
+        if (notes != null)
+            sb.Append($"<p class=\"notes\">{E(notes)}</p>");
+
+        if (link != null)
+        {
+            sb.Append("<div class=\"service-body\"><div><h3>Account</h3>");
+            sb.Append($"<p>Linked as {E(link.DisplayName ?? link.ExternalUserId ?? "unknown")}<br><small>since {When(link.LinkedAt)}");
+            if (link.ExpiresAt != null)
+                sb.Append($" · token until {When(link.ExpiresAt)}");
+            sb.Append($"</small><br><a class=\"quiet\" href=\"{E(manageUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Manage access at {E(name)}</a></p></div>");
+            sb.Append("<div><h3>Last test</h3><p>");
+            sb.Append(link.LastTestResult != null
+                ? $"{E(link.LastTestResult)}<br><small>{When(link.LastTestAt)}</small>"
+                : "<small>Not tested yet.</small>");
+            sb.Append("</p></div></div>");
+
             if (key == "onedrive")
             {
                 string folder = link.Options.GetValueOrDefault(LinkService.MusicFolderOption, "");
                 string photos = link.Options.GetValueOrDefault(OneDriveIndexer.PhotosFolderOption, "");
                 string videos = link.Options.GetValueOrDefault(OneDriveIndexer.VideosFolderOption, "");
-                sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"inline\">{csrf}");
-                sb.Append($"<label class=\"quiet\">Music folder <input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\" size=\"18\"></label> ");
-                sb.Append($"<label class=\"quiet\">Pictures folder <input name=\"photosFolder\" value=\"{E(photos)}\" placeholder=\"OneDrive's Pictures folder\" size=\"18\"></label> ");
-                sb.Append($"<label class=\"quiet\">Videos folder <input name=\"videosFolder\" value=\"{E(videos)}\" placeholder=\"{OneDriveIndexer.DefaultVideosFolder}\" size=\"18\"></label> ");
-                sb.Append("<button class=\"secondary\">Save folders</button></form>");
-                sb.Append($"<form method=\"post\" action=\"/link/onedrive/scan\" class=\"inline\">{csrf}<button class=\"secondary\">Scan now</button></form>");
+                sb.Append("<div class=\"service-body\"><div><h3>Folders</h3>");
+                sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"folders\">{csrf}");
+                sb.Append($"<label>Music<input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\"></label>");
+                sb.Append($"<label>Pictures<input name=\"photosFolder\" value=\"{E(photos)}\" placeholder=\"OneDrive's Pictures folder\"></label>");
+                sb.Append($"<label>Videos<input name=\"videosFolder\" value=\"{E(videos)}\" placeholder=\"{OneDriveIndexer.DefaultVideosFolder}\"></label>");
+                sb.Append("<div><button class=\"secondary\">Save folders</button></div></form></div>");
+                sb.Append("<div><h3>Index</h3><p>");
+                if (!string.IsNullOrEmpty(extraStatus))
+                    sb.Append(extraStatus);
+                sb.Append($"</p><form method=\"post\" action=\"/link/onedrive/scan\" class=\"inline\">{csrf}<button class=\"secondary\">Scan now</button></form></div></div>");
             }
+            else if (!string.IsNullOrEmpty(extraStatus))
+                sb.Append($"<p>{extraStatus}</p>");
         }
-        sb.Append("</td></tr>");
+        sb.Append("</section>");
         return sb.ToString();
     }
 
