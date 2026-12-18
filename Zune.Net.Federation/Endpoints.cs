@@ -118,11 +118,11 @@ public static partial class Endpoints
         var tokens = antiforgery.GetAndStoreTokens(ctx);
         string body = $"""
             <h1>sign in</h1>
-            <p class="lead">Use the same name and password you sign in to the Zune software with.</p>
+            <p class="lead">Use the same sign-in name (or your Zune tag) and password you use in the Zune software.</p>
             {Notice(error == "1" ? "That name and password don't match a Zune account on this server." : null, true)}
             <form method="post" action="/signin" class="card">
               {Csrf(tokens.FormFieldName, tokens.RequestToken!)}
-              <label>Sign-in name<input type="text" name="userName" autocomplete="username" required autofocus></label>
+              <label>Sign-in name or Zune tag<input type="text" name="userName" autocomplete="username" required autofocus></label>
               <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
               <button>Sign in</button>
             </form>
@@ -139,6 +139,15 @@ public static partial class Endpoints
         string password = form["password"].ToString();
 
         var account = userName.Length > 0 ? await db.GetLocalAccountAsync(userName) : null;
+        if (account == null && userName.Length > 0 && !userName.Contains('@'))
+        {
+            // People often type their Zune tag rather than the sign-in name.
+            if (await db.GetByZuneTagIgnoreCase(userName) is { UserName: { Length: > 0 } tagOwner })
+            {
+                userName = ZuneNetContext.NormalizeUserName(tagOwner);
+                account = await db.GetLocalAccountAsync(userName);
+            }
+        }
         if (account == null || password.Length == 0 || !PasswordHasher.Verify(account, password))
         {
             await Task.Delay(Random.Shared.Next(400, 900));
