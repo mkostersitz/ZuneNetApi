@@ -160,10 +160,14 @@ public class OAuthClient(HttpClient http, IOptions<FederationOptions> options)
     /// Reads the first <paramref name="length"/> bytes of a pre-authenticated download URL
     /// (no bearer token: OneDrive's download URLs carry their own authorization).
     /// </summary>
-    public async Task<byte[]> GetRangeAsync(string url, int length, CancellationToken ct = default)
+    public Task<byte[]> GetRangeAsync(string url, int length, CancellationToken ct = default) =>
+        GetRangeAsync(url, 0, length, ct);
+
+    /// <summary>Up to <paramref name="length"/> bytes of a file from <paramref name="offset"/> (an HTTP range request).</summary>
+    public async Task<byte[]> GetRangeAsync(string url, long offset, int length, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Range = new RangeHeaderValue(0, length - 1);
+        request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);

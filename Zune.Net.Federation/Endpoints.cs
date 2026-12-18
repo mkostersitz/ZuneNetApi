@@ -233,14 +233,14 @@ public static partial class Endpoints
             foreach (var p in purchases)
             {
                 sb.Append($"<tr><td>{E(p.Title)}<br><small>{E(p.MediaType)} · added {When(p.Created)} · {E(p.Source)}</small></td>");
-                sb.Append($"<td>{E(ProviderCatalog.NameOf(p.Service))}</td><td>{E(p.Offer)} {E(p.PriceText)}</td><td>{E(p.Status)}</td><td class=\"actions\">");
+                sb.Append($"<td>{E(ProviderCatalog.NameOf(p.Service))}</td><td>{E(p.Offer)} {E(p.PriceText)}</td><td>{E(p.Status)}</td><td><div class=\"actions\">");
                 if (p.Status == PurchaseStatus.Pending)
                 {
                     sb.Append($"<a class=\"button\" href=\"{E(p.StoreUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Open store</a>");
                     sb.Append($"<form method=\"post\" action=\"/purchases/{p.Id}/bought\" class=\"inline\">{csrf}<button class=\"secondary\">I bought it</button></form>");
                     sb.Append($"<form method=\"post\" action=\"/purchases/{p.Id}/cancel\" class=\"inline\">{csrf}<button class=\"secondary\">Cancel</button></form>");
                 }
-                sb.Append("</td></tr>");
+                sb.Append("</div></td></tr>");
             }
             sb.Append("</table>");
         }
@@ -291,7 +291,9 @@ public static partial class Endpoints
         string? extraStatus = null)
     {
         var sb = new StringBuilder();
-        sb.Append($"<tr><td><strong>{E(name)}</strong><br><small>{E(media)}</small>");
+        // OneDrive's folder settings get a full-width row of their own under the service.
+        bool folderRow = link != null && key == OneDriveIndexer.Service;
+        sb.Append($"<tr{(folderRow ? " class=\"has-sub\"" : "")}><td><strong>{E(name)}</strong><br><small>{E(media)}</small>");
         if (notes != null)
             sb.Append($"<br><small>{E(notes)}</small>");
         sb.Append("</td><td>");
@@ -310,7 +312,7 @@ public static partial class Endpoints
             sb.Append($"{E(link.LastTestResult)}<br><small>{When(link.LastTestAt)}</small>");
         if (!string.IsNullOrEmpty(extraStatus))
             sb.Append(extraStatus);
-        sb.Append("</td><td class=\"actions\">");
+        sb.Append("</td><td><div class=\"actions\">");
         bool canLink = configured && canStore;
         string linkLabel = link == null ? "Link" : "Relink";
         if (startIsPost)
@@ -323,21 +325,24 @@ public static partial class Endpoints
         {
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/test\" class=\"inline\">{csrf}<button class=\"secondary\">Test</button></form>");
             sb.Append($"<form method=\"post\" action=\"/link/{E(key)}/unlink\" class=\"inline\">{csrf}<button class=\"secondary\">Unlink</button></form>");
-            sb.Append($"<a class=\"quiet\" href=\"{E(manageUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Manage access at {E(name)}</a>");
-            if (key == "onedrive")
-            {
-                string folder = link.Options.GetValueOrDefault(LinkService.MusicFolderOption, "");
-                string photos = link.Options.GetValueOrDefault(OneDriveIndexer.PhotosFolderOption, "");
-                string videos = link.Options.GetValueOrDefault(OneDriveIndexer.VideosFolderOption, "");
-                sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"inline\">{csrf}");
-                sb.Append($"<label class=\"quiet\">Music folder <input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\" size=\"18\"></label> ");
-                sb.Append($"<label class=\"quiet\">Pictures folder <input name=\"photosFolder\" value=\"{E(photos)}\" placeholder=\"OneDrive's Pictures folder\" size=\"18\"></label> ");
-                sb.Append($"<label class=\"quiet\">Videos folder <input name=\"videosFolder\" value=\"{E(videos)}\" placeholder=\"{OneDriveIndexer.DefaultVideosFolder}\" size=\"18\"></label> ");
-                sb.Append("<button class=\"secondary\">Save folders</button></form>");
-                sb.Append($"<form method=\"post\" action=\"/link/onedrive/scan\" class=\"inline\">{csrf}<button class=\"secondary\">Scan now</button></form>");
-            }
+            sb.Append($"<a class=\"quiet manage\" href=\"{E(manageUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Manage access at {E(name)}</a>");
         }
-        sb.Append("</td></tr>");
+        sb.Append("</div></td></tr>");
+        if (folderRow)
+        {
+            string folder = link!.Options.GetValueOrDefault(LinkService.MusicFolderOption, "");
+            string photos = link.Options.GetValueOrDefault(OneDriveIndexer.PhotosFolderOption, "");
+            string videos = link.Options.GetValueOrDefault(OneDriveIndexer.VideosFolderOption, "");
+            sb.Append("<tr class=\"sub\"><td></td><td colspan=\"3\">");
+            sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"folders\">{csrf}");
+            sb.Append($"<label>Music folder<input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\"></label>");
+            sb.Append($"<label>Pictures folder<input name=\"photosFolder\" value=\"{E(photos)}\" placeholder=\"OneDrive's Pictures folder\"></label>");
+            sb.Append($"<label>Videos folder<input name=\"videosFolder\" value=\"{E(videos)}\" placeholder=\"{OneDriveIndexer.DefaultVideosFolder}\"></label>");
+            sb.Append("<button class=\"secondary\">Save folders</button></form>");
+            sb.Append($"<form method=\"post\" action=\"/link/onedrive/scan\" class=\"inline\">{csrf}<button class=\"secondary\">Scan now</button></form>");
+            sb.Append(" <small>Folder paths are from the top of your OneDrive, e.g. <code>Music</code> or <code>Archive/Old Music</code>.</small>");
+            sb.Append("</td></tr>");
+        }
         return sb.ToString();
     }
 

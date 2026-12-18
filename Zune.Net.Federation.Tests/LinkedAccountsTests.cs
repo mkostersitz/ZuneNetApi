@@ -80,7 +80,9 @@ public class FakeProviders : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.PartialContent)
             { Content = new ByteArrayContent([.. new byte[16], .. Guid.Parse("2211b3fb-bd23-11d2-b4b7-00a0c955fc6e").ToByteArray()]) };
         if (url == "https://download.test/plain")
-            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(new byte[64]) };
+            // Tagged with Picard: no MusicBrainz search needed.
+            return new HttpResponseMessage(HttpStatusCode.PartialContent)
+            { Content = new ByteArrayContent(TagBytes.Asf(("MusicBrainz/Track Id", TagBytes.Recording.ToString()))) };
         if (url == "https://oauth2.googleapis.com/revoke")
         {
             RevokeCalls++;
@@ -405,7 +407,8 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         Assert.Null(first.Error);
         Assert.Equal(4, first.Songs);
         Assert.Equal(0, first.Photos);
-        Assert.Equal(0, first.Matched);
+        // Only the song whose tags carry a MusicBrainz id.
+        Assert.Equal(1, first.Matched);
 
         var store = fx.Factory.Services.GetRequiredService<OneDriveStore>();
         var walk = await store.GetItemAsync("indexuser", "song-2");
@@ -415,6 +418,8 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         Assert.Null(await store.GetItemAsync("indexuser", "cover"));
 
         Assert.Null((await store.GetItemAsync("indexuser", "song-1"))!.MatchState);
+        var plain = (await store.GetItemAsync("indexuser", "plain"))!;
+        Assert.Equal((Zune.DB.Models.OneDriveMatch.Matched, TagBytes.Recording), (plain.MatchState, plain.RecordingId!.Value));
 
         // What catalog and commerce look up: by artist and title, and by MusicBrainz recording.
         Guid memberId = walk.MemberId;
@@ -425,11 +430,11 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         // looks up the songs MusicBrainz was too busy for.
         var second = await ScanAsync();
         Assert.Equal(3, second.Songs);
-        Assert.Equal(1, second.Matched);
+        Assert.Equal(2, second.Matched);
         Assert.Equal(deltaCalls + 2, fx.Providers.MusicDeltaCalls);
         Assert.Null(await store.GetItemAsync("indexuser", "song-2"));
         Assert.Equal("song-1", (await fx.Db.GetOneDriveSongByRecordingAsync(memberId, FakeMatcher.MoneyForNothing))!.ItemId);
-        Assert.Single(await fx.Db.ListMatchedOneDriveSongsAsync(memberId));
+        Assert.Equal(2, (await fx.Db.ListMatchedOneDriveSongsAsync(memberId)).Count);
 
         var api = fx.Factory.CreateClient();
         Assert.Equal(HttpStatusCode.Forbidden, (await api.GetAsync("/api/users/indexuser/onedrive/items/song-1/download")).StatusCode);
@@ -439,7 +444,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         // DRM-protected songs aren't offered.
         Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync("/api/users/indexuser/onedrive/items/locked/download")).StatusCode);
 
-        Assert.Contains("Indexed: 3 song(s), 1 identified on MusicBrainz, 1 DRM-protected (skipped); 0 picture(s); 0 video(s).",
+        Assert.Contains("Indexed: 3 song(s), 2 identified on MusicBrainz, 1 DRM-protected (skipped); 0 picture(s); 0 video(s).",
             await client.GetStringAsync("/"));
 
         // Unlinking forgets the index.

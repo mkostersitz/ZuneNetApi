@@ -79,10 +79,19 @@ Linking OneDrive starts an index of the music, pictures and videos folders, kept
   (HTTP 410) starts over.
 - **Songs**: MP3, WMA and M4A. Tags come from OneDrive's `audio` facet; missing ones come
   from the path (`Artist/Album/NN Title.ext`), as for the server's music folder. WMA files
-  under Windows Media DRM (checked from the first 64 KB) are listed as protected and never
+  under Windows Media DRM (checked from the ASF header) are listed as protected and never
   offered.
-- **MusicBrainz**: each song is looked up (recording, artist and album) so it can be listed
-  by its recording id. Up to 250 per scan, one search every 10 seconds: MusicBrainz allows
+- **Tags in the file**: Graph's `audio` facet doesn't carry MusicBrainz ids, so each song's
+  file is read once (and again when it changes) for the ids Picard and other MusicBrainz
+  taggers write: ID3v2.3/2.4 `UFID` (owner `http://musicbrainz.org`) and `TXXX`
+  "MusicBrainz Album Id" / "MusicBrainz Artist Id" in MP3, `MusicBrainz/Track Id`,
+  `/Album Id`, `/Artist Id` attributes in WMA, and iTunes freeform `MusicBrainz Track Id`
+  etc. in M4A. Only the tag block is read: the first 64 KB, the whole ID3 tag or ASF header
+  when it is longer (up to 4 MB, cover art included), or for M4A the `moov` box wherever it
+  sits. A song with a recording id is identified from it, with no search. Up to 1000 files
+  per scan; the MusicBrainz search below only takes songs whose files were read.
+- **MusicBrainz**: each song without ids in its tags is looked up (recording, artist and
+  album) so it can be listed by its recording id. Up to 250 per scan, one search every 10 seconds: MusicBrainz allows
   about one a second per address and the catalog's marketplace pages share it, so these
   lookups stay in the background. When MusicBrainz answers busy (503/429) they pause for 5
   minutes, and after 3 pauses the rest wait for the next scan; other failures are retried

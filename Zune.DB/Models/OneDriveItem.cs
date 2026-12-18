@@ -28,7 +28,10 @@ namespace Zune.DB.Models
     /// One file (or folder) from a Zune account's linked OneDrive, as indexed by the Linked
     /// Accounts service (Zune.Net.Federation). Commerce prices songs the account already has
     /// at 0 points and lists them as downloadable; catalog streams them from OneDrive.
+    /// Extra elements are ignored: federation writes these documents and may be built from
+    /// newer code than catalog and commerce, which read them.
     /// </summary>
+    [BsonIgnoreExtraElements]
     public class OneDriveItem : SongMatcher.ICandidate
     {
         /// <summary><c>{userName}|{driveItemId}</c>.</summary>
@@ -67,6 +70,12 @@ namespace Zune.DB.Models
         /// <summary>A WMA file under Windows Media DRM: nothing can license it, so it is never served.</summary>
         public bool Protected { get; set; }
         public bool ProtectionChecked { get; set; }
+
+        /// <summary>
+        /// The file's own tags were read for MusicBrainz ids (Picard and other taggers write
+        /// them; OneDrive's audio facet doesn't carry them). Read again when the file changes.
+        /// </summary>
+        public bool TagsChecked { get; set; }
 
         // MusicBrainz match, so the song can be listed in purchase history.
         public string? MatchState { get; set; }
