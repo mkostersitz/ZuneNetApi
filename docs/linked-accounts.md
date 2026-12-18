@@ -81,8 +81,12 @@ Linking OneDrive starts an index of the music, pictures and videos folders, kept
   from the path (`Artist/Album/NN Title.ext`), as for the server's music folder. WMA files
   under Windows Media DRM (checked from the first 64 KB) are listed as protected and never
   offered.
-- **MusicBrainz**: each song is looked up (recording, artist and album; about 250 per scan,
-  as MusicBrainz allows one request a second) so it can be listed by its recording id.
+- **MusicBrainz**: each song is looked up (recording, artist and album) so it can be listed
+  by its recording id. Up to 250 per scan, one search every 10 seconds: MusicBrainz allows
+  about one a second per address and the catalog's marketplace pages share it, so these
+  lookups stay in the background. When MusicBrainz answers busy (503/429) they pause for 5
+  minutes, and after 3 pauses the rest wait for the next scan; other failures are retried
+  after 6 hours.
 - **Pictures and videos** are indexed (JPEG, PNG, GIF, BMP; WMV, MP4, M4V, AVI, MOV) for
   later phases; nothing serves them yet.
 - **Unlinking** OneDrive, or linking a different Microsoft account, deletes the index.

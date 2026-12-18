@@ -104,7 +104,8 @@ public class OneDriveStore
     /// <summary>Songs to look up on MusicBrainz: never tried, or failed more than a day ago.</summary>
     public Task<List<OneDriveItem>> ListUnmatchedSongsAsync(string userName, int limit)
     {
-        var retryBefore = DateTime.UtcNow.AddDays(-1);
+        // Failed lookups (not "not found") are tried again after a while.
+        var retryBefore = DateTime.UtcNow.AddHours(-6);
         return _items.Find(i => i.UserName == userName && i.Kind == OneDriveKind.Music && !i.Protected
                 && (i.MatchState == null || (i.MatchState == OneDriveMatch.Error && i.MatchedAt < retryBefore)))
             .Limit(limit).ToListAsync();

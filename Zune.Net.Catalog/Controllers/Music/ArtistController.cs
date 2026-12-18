@@ -107,6 +107,23 @@ namespace Zune.Net.Catalog.Controllers.Music
                 return EmptyFeed<Track>(mbid, "tracks");
 
             Feed<Track> feed = EmptyFeed<Track>(mbid, "tracks");
+            orderBy = orderBy?.ToLowerInvariant();
+
+            // Top songs ("top songs" on the artist page): ListenBrainz's most listened
+            // recordings, already ranked. Falls back to MusicBrainz below.
+            if (orderBy is "mostplayed" or "playrank")
+            {
+                try
+                {
+                    feed.Entries = await ListenBrainz.GetTopRecordingsForArtist(mbid, chunkSize ?? 20);
+                    if (feed.Entries.Count > 0)
+                        return feed;
+                }
+                catch (Exception ex) when (IsLookupFailure(ex))
+                {
+                }
+            }
+
             try
             {
                 feed.Entries = await MusicBrainz.GetArtistTracksByMBID(mbid, chunkSize)
@@ -115,10 +132,9 @@ namespace Zune.Net.Catalog.Controllers.Music
             }
             catch (Exception ex) when (IsLookupFailure(ex))
             {
-                return feed;
+                return DontCache(feed);
             }
 
-            orderBy = orderBy?.ToLowerInvariant();
             if (orderBy is "mostplayed" or "playrank")
             {
                 // We need data from ListenBrainz to sort this
@@ -162,7 +178,7 @@ namespace Zune.Net.Catalog.Controllers.Music
             }
             catch (Exception ex) when (IsLookupFailure(ex))
             {
-                return feed;
+                return DontCache(feed);
             }
             
             orderBy = orderBy?.ToLowerInvariant();
@@ -352,6 +368,17 @@ namespace Zune.Net.Catalog.Controllers.Music
 
         [HttpGet, Route("{id}/appearsOnAlbums")]
         public ActionResult<Feed<Album>> AppearsOnAlbums(string id) => EmptyFeed<Album>(id, "appearsOnAlbums");
+
+        /// <summary>
+        /// For an empty answer because MusicBrainz was busy or down: the nginx cache in front
+        /// keeps good catalog answers for 7 days and ignores Cache-Control, but honors
+        /// X-Accel-Expires, so the next visit asks again instead of getting the empty list.
+        /// </summary>
+        private Feed<T> DontCache<T>(Feed<T> feed) where T : class
+        {
+            Response.Headers["X-Accel-Expires"] = "0";
+            return feed;
+        }
 
         private Feed<T> EmptyFeed<T>(object id, string title) where T : class => new()
         {
