@@ -141,15 +141,70 @@ namespace Zune.DB
 
         // ---- Play history (usage reports) ----
 
-        public async Task AddPlaysAsync(Guid memberId, IReadOnlyCollection<PlayRecord> plays)
+        /// <summary>
+        /// Stores the actions of one usage report and returns how many were new. Zune resends
+        /// actions it has already reported, so actions already stored (same <see cref="PlayRecord.Key"/>)
+        /// are skipped, and the member's play count is recounted from the stored plays.
+        /// </summary>
+        public async Task<int> AddPlaysAsync(Guid memberId, IReadOnlyCollection<PlayRecord> plays)
         {
+            await RemoveRepeatedPlaysAsync(memberId);
             if (plays.Count == 0)
+                return 0;
+
+            foreach (var p in plays)
+                p.Key ??= PlayRecord.MakeKey(memberId, p.ActionType, p.Fields);
+            var incoming = plays.GroupBy(p => p.Key).Select(g => g.First()).ToList();
+            var keys = incoming.Select(p => p.Key).ToList();
+            var stored = (await _playCollection
+                    .Find(Builders<PlayRecord>.Filter.Eq(p => p.MemberId, memberId) & Builders<PlayRecord>.Filter.In(p => p.Key, keys))
+                    .Project(p => p.Key).ToListAsync())
+                .ToHashSet();
+            var fresh = incoming.Where(p => !stored.Contains(p.Key)).ToList();
+            if (fresh.Count > 0)
+                await _playCollection.InsertManyAsync(fresh);
+
+            if (fresh.Any(p => p.ActionType == "trackPlay"))
+                await RecountPlaysAsync(memberId);
+            return fresh.Count;
+        }
+
+        /// <summary>
+        /// Gives the member's stored actions that predate <see cref="PlayRecord.Key"/> their key and
+        /// deletes the repeated copies (earliest received copy kept), then recounts plays.
+        /// Does nothing once every stored action has a key.
+        /// </summary>
+        private async Task RemoveRepeatedPlaysAsync(Guid memberId)
+        {
+            var unkeyed = await _playCollection
+                .Find(p => p.MemberId == memberId && p.Key == null)
+                .SortBy(p => p.Received).ToListAsync();
+            if (unkeyed.Count == 0)
                 return;
-            await _playCollection.InsertManyAsync(plays);
-            int trackPlays = plays.Count(p => p.ActionType == "trackPlay");
-            if (trackPlays > 0)
-                await _memberCollection.UpdateOneAsync(m => m.Id == memberId,
-                    Builders<Member>.Update.Inc(m => m.PlayCount, trackPlays));
+
+            var seen = (await _playCollection
+                    .Find(p => p.MemberId == memberId && p.Key != null)
+                    .Project(p => p.Key).ToListAsync())
+                .ToHashSet();
+            var writes = new List<WriteModel<PlayRecord>>();
+            foreach (var p in unkeyed)
+            {
+                string key = PlayRecord.MakeKey(memberId, p.ActionType, p.Fields);
+                writes.Add(seen.Add(key)
+                    ? new UpdateOneModel<PlayRecord>(Builders<PlayRecord>.Filter.Eq(x => x.Id, p.Id),
+                        Builders<PlayRecord>.Update.Set(x => x.Key, key))
+                    : new DeleteOneModel<PlayRecord>(Builders<PlayRecord>.Filter.Eq(x => x.Id, p.Id)));
+            }
+            await _playCollection.BulkWriteAsync(writes);
+            await RecountPlaysAsync(memberId);
+        }
+
+        /// <summary>Sets the member's play count to the number of stored track plays.</summary>
+        private async Task RecountPlaysAsync(Guid memberId)
+        {
+            long count = await _playCollection.CountDocumentsAsync(p => p.MemberId == memberId && p.ActionType == "trackPlay");
+            await _memberCollection.UpdateOneAsync(m => m.Id == memberId,
+                Builders<Member>.Update.Set(m => m.PlayCount, (int)count));
         }
 
         public Task<List<PlayRecord>> GetPlaysAsync(Guid memberId, int limit) =>
