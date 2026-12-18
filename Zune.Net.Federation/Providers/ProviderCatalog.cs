@@ -66,7 +66,8 @@ public static class ProviderCatalog
             ManageAccessUrl = "https://account.live.com/consent/Manage",
             ConsoleUrl = "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
             ProfileUrl = "https://graph.microsoft.com/v1.0/me",
-            ReadProfile = j => (Str(j, "id"), Str(j, "displayName") ?? Str(j, "userPrincipalName")),
+            // Show the sign-in address: two Microsoft accounts often share a display name.
+            ReadProfile = j => (Str(j, "id"), Str(j, "userPrincipalName") ?? Str(j, "mail") ?? Str(j, "displayName")),
             // The Music special folder follows the folder even if it is renamed or moved, so
             // the test names where it actually is and what is in it.
             TestUrl = "https://graph.microsoft.com/v1.0/me/drive/special/music?$expand=children($select=name)",
