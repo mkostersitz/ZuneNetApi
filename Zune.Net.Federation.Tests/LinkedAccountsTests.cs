@@ -25,6 +25,7 @@ public class FakeProviders : HttpMessageHandler
     public string? LastTokenAuthorization;
     public string? LastTokenBody;
     public bool RejectRefresh;
+    public bool NoSpecialMusic;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -59,7 +60,10 @@ public class FakeProviders : HttpMessageHandler
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/My%20Music?"))
             return Json(new { name = "My Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 871 },
                 children = new[] { new { name = "Dire Straits" } } });
-        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/special/music?"))
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/Music?"))
+            return Json(new { name = "Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 3 },
+                children = new[] { new { name = "AC DC" }, new { name = "Accept" } } });
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/special/music?") && !NoSpecialMusic)
             return Json(new { name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
         if (url == "https://oauth2.googleapis.com/revoke")
         {
@@ -320,6 +324,30 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         string page = await client.GetStringAsync("/");
         Assert.Contains("Music folder is /My Music with 871 item(s): Dire Straits.", page);
         Assert.Contains("name=\"folder\" value=\"My Music\"", page);
+    }
+
+    [Fact]
+    public async Task OneDrive_test_falls_back_to_a_top_level_Music_folder()
+    {
+        var client = await SignedInClientAsync("nospecialuser");
+        string csrf = await CsrfAsync(client);
+        var start = await PostFormAsync(client, "/link/onedrive/start", csrf);
+        string state = QueryHelpers.ParseQuery(start.Headers.Location!.Query)["state"]!;
+        await client.GetAsync($"/link/onedrive/callback?code=x&state={Uri.EscapeDataString(state)}");
+
+        fx.Providers.NoSpecialMusic = true;
+        try
+        {
+            await PostFormAsync(client, "/link/onedrive/test", csrf);
+            Assert.Contains("No special Music folder on this drive, so using /Music. Music folder is /Music with 3 item(s): AC DC, Accept.",
+                System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/")));
+
+            await PostFormAsync(client, "/link/onedrive/folder", csrf, ("folder", "Nope"));
+            await PostFormAsync(client, "/link/onedrive/test", csrf);
+            Assert.Contains("the chosen Music folder wasn't found (HTTP 404)",
+                System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/")));
+        }
+        finally { fx.Providers.NoSpecialMusic = false; }
     }
 
     [Fact]
