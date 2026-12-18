@@ -55,7 +55,7 @@ public class FakeProviders : HttpMessageHandler
         if (url == "https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
             return Json(new { access_token = "ms-access-1", refresh_token = "ms-refresh-1", expires_in = 3600 });
         if (url == "https://graph.microsoft.com/v1.0/me")
-            return Json(new { id = "ms-user", displayName = "Mike K" });
+            return Json(new { id = "ms-user", displayName = "Mike K", userPrincipalName = "music@example.com" });
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/My%20Music?"))
             return Json(new { name = "My Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 871 },
                 children = new[] { new { name = "Dire Straits" } } });
@@ -307,7 +307,9 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         await client.GetAsync($"/link/onedrive/callback?code=x&state={Uri.EscapeDataString(state)}");
 
         await PostFormAsync(client, "/link/onedrive/test", csrf);
-        Assert.Contains("Music folder is /Music 1 with 2 item(s).", await client.GetStringAsync("/"));
+        string linked = await client.GetStringAsync("/");
+        Assert.Contains("Music folder is /Music 1 with 2 item(s).", linked);
+        Assert.Contains("as music@example.com", linked);
 
         var bad = await PostFormAsync(client, "/link/onedrive/folder", csrf, ("folder", "../secret"));
         Assert.Equal("/?notice=bad-folder", bad.Headers.Location!.OriginalString);
