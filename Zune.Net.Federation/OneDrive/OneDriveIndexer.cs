@@ -10,8 +10,9 @@ namespace Zune.Net.Federation.OneDrive;
 /// <summary>
 /// Phase 1 of the streaming-sources spec: indexes a linked OneDrive's music, pictures and
 /// videos folders into MongoDB (<see cref="OneDriveItem"/>). Uses Graph delta queries, so
-/// after the first scan only changes are read. Songs are then checked for Windows Media DRM
-/// (WMA only) and looked up on MusicBrainz so they can be listed as downloadable in Zune.
+/// after the first scan only changes are read. Songs' files are then read for MusicBrainz ids
+/// (as Picard tags them) and, for WMA, Windows Media DRM; songs without ids are looked up on
+/// MusicBrainz, so they can be listed as downloadable in Zune.
 /// </summary>
 public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient oauth,
     MusicBrainzMatcher matcher, ILogger<OneDriveIndexer> log)
@@ -26,6 +27,9 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
 
     /// <summary>OneDrive option: the folder that holds the user's pictures (default: the Pictures special folder).</summary>
     public const string PhotosFolderOption = "photosFolder";
+
+    /// <summary>Songs whose files are read for tags per scan; the rest wait for the next one.</summary>
+    public int TagReadsPerScan { get; set; } = 1000;
 
     /// <summary>Songs looked up on MusicBrainz per scan; the rest wait for the next one.</summary>
     public int MatchesPerScan { get; set; } = 250;
@@ -72,6 +76,7 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
         }
 
         await FillTagsFromFoldersAsync(userName);
+        await ReadTagsAsync(userName, ct);
         await CheckProtectionAsync(userName, ct);
         await MatchAsync(userName, ct);
 
@@ -258,6 +263,8 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
             {
                 item.Protected = existing.Protected;
                 item.ProtectionChecked = existing.ProtectionChecked;
+                // A changed file may have been tagged since (Picard often keeps the size).
+                item.TagsChecked = existing.TagsChecked && existing.Modified == item.Modified;
                 item.MatchState = existing.MatchState;
                 item.MatchedAt = existing.MatchedAt;
                 item.RecordingId = existing.RecordingId;
@@ -304,6 +311,92 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
             if (changed)
                 await store.SaveItemAsync(song);
         }
+    }
+
+    /// <summary>
+    /// Reads songs' own tags for MusicBrainz ids, so songs tagged with Picard (or another
+    /// MusicBrainz tagger) need no search. WMA files are checked for DRM from the same bytes.
+    /// </summary>
+    async Task ReadTagsAsync(string userName, CancellationToken ct)
+    {
+        int found = 0;
+        var songs = await store.ListSongsWithUnreadTagsAsync(userName, TagReadsPerScan);
+        foreach (var song in songs)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                string? url = await GetDownloadUrlAsync(userName, song.ItemId, ct);
+                if (url != null)
+                {
+                    var data = await ReadTagBytesAsync(url, song.Extension, song.Size, ct);
+                    if (song.Extension == ".wma" && !song.ProtectionChecked)
+                    {
+                        song.Protected = data.AsSpan().IndexOf(s_asfEncryption) >= 0 || data.AsSpan().IndexOf(s_asfExtEncryption) >= 0;
+                        song.ProtectionChecked = true;
+                    }
+                    if (song.Protected)
+                    {
+                        song.MatchState = OneDriveMatch.Skipped;
+                        song.MatchedAt = DateTime.UtcNow;
+                    }
+                    else if (TagReader.Read(song.Extension, data) is { RecordingId: { } recording } tags)
+                    {
+                        // The tagger's ids beat a search by name.
+                        song.MatchState = OneDriveMatch.Matched;
+                        song.MatchedAt = DateTime.UtcNow;
+                        song.RecordingId = recording;
+                        song.ReleaseId = tags.ReleaseId;
+                        song.ArtistId = tags.ArtistId;
+                        song.ReleaseTitle = null;
+                        song.ArtistName = null;
+                        found++;
+                    }
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                // The file itself couldn't be read: search by name instead.
+                log.LogInformation(ex, "Couldn't read the tags of {Name}", song.Name);
+            }
+            catch (Exception ex) when (ex is GraphException or OAuthException)
+            {
+                // OneDrive is refusing (throttling, or the link broke): the rest wait for the next scan.
+                log.LogInformation(ex, "Stopped reading {User}'s OneDrive tags", userName);
+                break;
+            }
+            song.TagsChecked = true;
+            await store.SaveItemAsync(song);
+        }
+        if (songs.Count > 0)
+            log.LogInformation("Read the tags of {Count} OneDrive song(s) for {User}; {Found} had MusicBrainz ids", songs.Count, userName, found);
+    }
+
+    /// <summary>The bytes of a file that hold its tags: its start, or more when the tags run past it.</summary>
+    async Task<byte[]> ReadTagBytesAsync(string url, string extension, long fileSize, CancellationToken ct)
+    {
+        var head = await oauth.GetRangeAsync(url, TagReader.HeadBytes, ct);
+        if (extension != ".m4a")
+            return TagReader.NeededRange(extension, head) is { } range
+                ? await oauth.GetRangeAsync(url, range.Offset, range.Length, ct)
+                : head;
+
+        // M4A: the tags are in the moov box, which often comes after the audio (mdat).
+        var buffer = head;
+        long offset = 0;
+        for (int step = 0; step < 4; step++)
+        {
+            var next = TagReader.Mp4Step(buffer, offset, fileSize);
+            if (next == null)
+                return [];
+            if (next.Value.MoovStart is { } start)
+                return buffer[start..];
+            if (step > 0 && next.Value.Offset == offset)
+                return buffer; // A moov larger than MaxTagBytes: read what was fetched.
+            offset = next.Value.Offset;
+            buffer = await oauth.GetRangeAsync(url, offset, next.Value.Length, ct);
+        }
+        return [];
     }
 
     /// <summary>Marks WMA files under Windows Media DRM: their licenses came from servers that are gone.</summary>

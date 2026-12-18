@@ -92,6 +92,16 @@ public class OneDriveStore
         _items.Find(i => i.UserName == userName && i.Kind == OneDriveKind.Music
             && (i.Artist == null || i.Album == null || i.Title == null)).ToListAsync();
 
+    /// <summary>Songs whose files haven't been read for MusicBrainz ids (and, for WMA, DRM) yet.</summary>
+    public Task<List<OneDriveItem>> ListSongsWithUnreadTagsAsync(string userName, int limit)
+    {
+        var f = Builders<OneDriveItem>.Filter;
+        // Ne(true) also finds songs indexed before tags were read at all (no field).
+        return _items.Find(f.Eq(i => i.UserName, userName) & f.Eq(i => i.Kind, OneDriveKind.Music)
+                & f.Ne(i => i.TagsChecked, true))
+            .Limit(limit).ToListAsync();
+    }
+
     /// <summary>WMA files not yet checked for Windows Media DRM.</summary>
     public Task<List<OneDriveItem>> ListUncheckedWmaAsync(string userName, int limit)
     {
@@ -101,12 +111,15 @@ public class OneDriveStore
             .Limit(limit).ToListAsync();
     }
 
-    /// <summary>Songs to look up on MusicBrainz: never tried, or failed more than a day ago.</summary>
+    /// <summary>
+    /// Songs to look up on MusicBrainz: never tried, or failed more than 6 hours ago. Only
+    /// songs whose files were read first, so ids from their tags spare the search.
+    /// </summary>
     public Task<List<OneDriveItem>> ListUnmatchedSongsAsync(string userName, int limit)
     {
         // Failed lookups (not "not found") are tried again after a while.
         var retryBefore = DateTime.UtcNow.AddHours(-6);
-        return _items.Find(i => i.UserName == userName && i.Kind == OneDriveKind.Music && !i.Protected
+        return _items.Find(i => i.UserName == userName && i.Kind == OneDriveKind.Music && !i.Protected && i.TagsChecked
                 && (i.MatchState == null || (i.MatchState == OneDriveMatch.Error && i.MatchedAt < retryBefore)))
             .Limit(limit).ToListAsync();
     }

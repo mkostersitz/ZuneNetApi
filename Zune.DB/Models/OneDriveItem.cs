@@ -68,6 +68,12 @@ namespace Zune.DB.Models
         public bool Protected { get; set; }
         public bool ProtectionChecked { get; set; }
 
+        /// <summary>
+        /// The file's own tags were read for MusicBrainz ids (Picard and other taggers write
+        /// them; OneDrive's audio facet doesn't carry them). Read again when the file changes.
+        /// </summary>
+        public bool TagsChecked { get; set; }
+
         // MusicBrainz match, so the song can be listed in purchase history.
         public string? MatchState { get; set; }
         public DateTime? MatchedAt { get; set; }
