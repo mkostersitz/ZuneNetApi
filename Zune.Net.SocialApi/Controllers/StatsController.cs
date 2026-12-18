@@ -98,12 +98,14 @@ namespace Zune.SocialApi.Controllers
             }
 
             // Reports name only the song's id; look up its title, artist and album.
+            // (Lookups are cached, so the repeated copies Zune resends cost little.)
             foreach (var p in plays.Where(p => p.ActionType == "trackPlay" && string.IsNullOrEmpty(p.Title)))
                 (await PlayDetails.LookupAsync(p.MediaId))?.ApplyTo(p);
 
-            await _database.AddPlaysAsync(member.Id, plays);
-            _logger.LogInformation("Usage report: stored {Count} actions ({Plays} track plays)",
-                plays.Count, plays.Count(p => p.ActionType == "trackPlay"));
+            // Zune sends every action again in each report, so most of these are already stored.
+            int added = await _database.AddPlaysAsync(member.Id, plays);
+            _logger.LogInformation("Usage report: {Count} actions ({Plays} track plays), {Added} new",
+                plays.Count, plays.Count(p => p.ActionType == "trackPlay"), added);
             return Ok();
         }
 
