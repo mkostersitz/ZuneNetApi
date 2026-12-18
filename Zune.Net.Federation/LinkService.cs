@@ -153,9 +153,23 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
             {
                 var provider = ProviderCatalog.FindOAuth(service)!;
                 var (status, json) = await oauth.GetJsonAsync(TestUrlFor(provider, link), link.AccessToken!);
+                string prefix = "";
+                bool folderChosen = HasMusicFolder(link);
+                if (provider.Key == "onedrive" && status == 404 && !folderChosen)
+                {
+                    // Many drives have no special Music folder, and a read-only app can't make one.
+                    // Fall back to a top-level "Music" folder, which is where most people keep it.
+                    (status, json) = await oauth.GetJsonAsync(FolderUrl(DefaultMusicFolder), link.AccessToken!);
+                    if (status is >= 200 and < 300)
+                        prefix = "No special Music folder on this drive, so using /Music. ";
+                }
                 result = status switch
                 {
-                    >= 200 and < 300 when json is { } j => "OK: " + provider.DescribeTest(j),
+                    >= 200 and < 300 when json is { } j => "OK: " + prefix + provider.DescribeTest(j),
+                    404 when provider.Key == "onedrive" && folderChosen =>
+                        "Linked, but the chosen Music folder wasn't found (HTTP 404). Check the folder name.",
+                    404 when provider.Key == "onedrive" =>
+                        "Linked, but this drive has no Music folder (HTTP 404). Type your music folder in the Music folder box.",
                     401 => "The provider rejected the token (HTTP 401). Link it again.",
                     403 => "The provider refused access (HTTP 403). The app may need more scopes or approval.",
                     404 => "Linked, but the test item wasn't found (HTTP 404).",
@@ -175,15 +189,22 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
     /// <summary>OneDrive option: the folder that holds the user's music, instead of the Music special folder.</summary>
     public const string MusicFolderOption = "musicFolder";
 
-    static string TestUrlFor(OAuthProvider provider, LinkedAccount link)
+    /// <summary>The folder tried when the drive has no special Music folder and none was chosen.</summary>
+    public const string DefaultMusicFolder = "Music";
+
+    static bool HasMusicFolder(LinkedAccount link) =>
+        link.Options.TryGetValue(MusicFolderOption, out var folder) && folder.Length > 0;
+
+    static string FolderUrl(string folder)
     {
-        if (provider.Key == "onedrive" && link.Options.TryGetValue(MusicFolderOption, out var folder) && folder.Length > 0)
-        {
-            string path = string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
-            return $"https://graph.microsoft.com/v1.0/me/drive/root:/{path}?$expand=children($select=name)";
-        }
-        return provider.TestUrl;
+        string path = string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
+        return $"https://graph.microsoft.com/v1.0/me/drive/root:/{path}?$expand=children($select=name)";
     }
+
+    static string TestUrlFor(OAuthProvider provider, LinkedAccount link) =>
+        provider.Key == "onedrive" && HasMusicFolder(link)
+            ? FolderUrl(link.Options[MusicFolderOption])
+            : provider.TestUrl;
 
     /// <summary>Normalizes a OneDrive folder path typed by the user ("Music/Albums" or "/Music/Albums/").</summary>
     public static string? NormalizeFolderPath(string? input)

@@ -11,7 +11,7 @@ that read the linked libraries.
 
 | Service | How it links | Phase 0 test |
 | --- | --- | --- |
-| OneDrive | Microsoft identity OAuth, personal accounts (`Files.Read`) | Names the music folder, its item count and first few items. Defaults to OneDrive's Music special folder, which can be a different folder than the one called "Music" (e.g. "Music 1"); set **Music folder** on the OneDrive row to pick another. |
+| OneDrive | Microsoft identity OAuth, personal accounts (`Files.Read`) | Names the music folder, its item count and first few items. Defaults to OneDrive's Music special folder, which can be a different folder than the one called "Music" (e.g. "Music 1"); If the drive has no Music special folder (a read-only app can't create one), the test falls back to a top-level `/Music`. Set **Music folder** on the OneDrive row to pick another. |
 | Spotify | OAuth + PKCE (development-mode app: Premium owner, 5 users) | Counts saved songs |
 | YouTube | Google OAuth (`youtube.readonly`) | Counts playlists |
 | Amazon Music | Login with Amazon | Reads the Amazon profile; the music API itself is a closed beta |
