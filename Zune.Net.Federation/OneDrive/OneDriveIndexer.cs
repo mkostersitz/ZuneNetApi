@@ -30,6 +30,9 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
     /// <summary>Songs looked up on MusicBrainz per scan; the rest wait for the next one.</summary>
     public int MatchesPerScan { get; set; } = 250;
 
+    /// <summary>Busy spells (each a <see cref="MusicBrainzMatcher.BusyPause"/>) one scan waits out.</summary>
+    const int MaxBusyPauses = 3;
+
     static readonly HashSet<string> s_audio = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wma", ".m4a" };
     static readonly HashSet<string> s_photo = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".gif", ".bmp" };
     static readonly HashSet<string> s_video = new(StringComparer.OrdinalIgnoreCase) { ".wmv", ".mp4", ".m4v", ".avi", ".mov" };
@@ -333,20 +336,31 @@ public class OneDriveIndexer(OneDriveStore store, LinkService links, OAuthClient
     /// <summary>Looks songs up on MusicBrainz, a few hundred per scan (MusicBrainz allows about one request a second).</summary>
     async Task MatchAsync(string userName, CancellationToken ct)
     {
+        int pauses = 0;
         foreach (var song in await store.ListUnmatchedSongsAsync(userName, MatchesPerScan))
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            while (true)
             {
-                await matcher.MatchAsync(song, ct);
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await matcher.MatchAsync(song, ct);
+                    await store.SaveItemAsync(song);
+                    break;
+                }
+                catch (MusicBrainzBusyException)
+                {
+                    // Rate limited: back off so the catalog's own lookups get through, then
+                    // carry on. After a few busy spells the rest wait for the next scan.
+                    if (++pauses > MaxBusyPauses)
+                    {
+                        log.LogInformation("MusicBrainz is still busy; the rest of {User}'s OneDrive songs wait for the next scan", userName);
+                        return;
+                    }
+                    log.LogInformation("MusicBrainz is busy; pausing {User}'s OneDrive lookups for {Pause}", userName, MusicBrainzMatcher.BusyPause);
+                    await Task.Delay(MusicBrainzMatcher.BusyPause, ct);
+                }
             }
-            catch (MusicBrainzBusyException)
-            {
-                // Rate limited: this song and the rest wait for the next scan (30 minutes).
-                log.LogInformation("MusicBrainz is busy; the rest of {User}'s OneDrive songs wait for the next scan", userName);
-                return;
-            }
-            await store.SaveItemAsync(song);
         }
     }
 

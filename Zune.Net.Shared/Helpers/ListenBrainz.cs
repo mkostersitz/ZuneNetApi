@@ -78,6 +78,51 @@ public static class ListenBrainz
         return albums;
     }
     
+    /// <summary>
+    /// An artist's most listened songs (ListenBrainz's top recordings), best first. One
+    /// request, no MusicBrainz: MusicBrainz's own list of an artist's recordings is in no
+    /// useful order (it starts with things like "[end credits]").
+    /// </summary>
+    public static async Task<List<Track>> GetTopRecordingsForArtist(Guid artistMbid, int limit)
+    {
+        var response = await $"{API_URL}/1/popularity/top-recordings-for-artist/{artistMbid}"
+            .WithHeader("User-Agent", "Zune/4.8")
+            .WithTimeout(TimeSpan.FromSeconds(15))
+            .GetJsonAsync<List<JObject>>();
+
+        var tracks = new List<Track>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in response)
+        {
+            if (!Guid.TryParse(entry["recording_mbid"]?.Value<string>(), out var recordingId))
+                continue;
+            string title = entry["recording_name"]?.Value<string>();
+            // The same song recorded for several releases is listed once, under its best-known one.
+            if (string.IsNullOrWhiteSpace(title) || !seen.Add(title.Trim()))
+                continue;
+
+            var artist = new MiniArtist { Id = artistMbid, Title = entry["artist_name"]?.Value<string>() };
+            var track = new Track
+            {
+                Id = recordingId.ToString(),
+                Title = title,
+                PrimaryArtist = artist,
+                AlbumArtist = artist,
+                Artists = new List<MiniArtist> { artist },
+                Duration = TimeSpan.FromMilliseconds(entry["length"]?.Value<long?>() ?? 0),
+                Popularity = entry["total_listen_count"]?.Value<int?>() ?? 0,
+                Updated = DateTime.Now,
+            };
+            if (Guid.TryParse(entry["release_mbid"]?.Value<string>(), out var releaseId))
+                track.Album = new MiniAlbum { Id = releaseId, Title = entry["release_name"]?.Value<string>() };
+            MusicBrainz.AddDefaultRights(ref track);
+            tracks.Add(track);
+            if (tracks.Count >= limit)
+                break;
+        }
+        return tracks;
+    }
+
     public static async Task<Dictionary<string, int>> GetRecordingPopularity(IEnumerable<string> recordingMbids)
     {
         var requestBody = new
