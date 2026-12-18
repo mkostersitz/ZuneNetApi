@@ -47,11 +47,15 @@ namespace Zune.Net
                 .UseCultureStripping();
         }
 
+        static readonly Lazy<bool> _guidSerializer = new(() =>
+            BsonSerializer.TryRegisterSerializer(new GuidSerializer(BsonType.String)));
+
         public static IHostBuilder ConfigureZuneDB(this IHostBuilder host)
         {
             return host.ConfigureServices((ctx, s) =>
             {
-                BsonSerializer.RegisterSerializer(new GuidSerializer(BsonType.String));
+                // Registered once per process: test hosts build the service collection more than once.
+                _ = _guidSerializer.Value;
                 s.Configure<DB.ZuneNetContextSettings>(ctx.Configuration.GetSection("ZuneNetContext"));
                 s.AddSingleton<DB.ZuneNetContext>();
             });
