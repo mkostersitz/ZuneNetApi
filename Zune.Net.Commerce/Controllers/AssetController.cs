@@ -6,6 +6,9 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using Zune.DB;
+using Zune.Net.Middleware;
+using Zune.Net.Music;
 using Zune.Xml.Catalog;
 
 namespace CommerceZuneNet.Controllers
@@ -26,10 +29,24 @@ namespace CommerceZuneNet.Controllers
     {
         static readonly XNamespace C = "http://schemas.zune.net/commerce/2009/01";
         private readonly ILogger<AssetController> _logger;
+        private readonly ZuneNetContext _database;
 
-        public AssetController(ILogger<AssetController> logger)
+        public AssetController(ILogger<AssetController> logger, ZuneNetContext database)
         {
             _logger = logger;
+            _database = database;
+        }
+
+        /// <summary>
+        /// Whose song this is: the signed-in member, or else the only member who bought it
+        /// (in case the Zune software sends asset/location without its sign-in ticket).
+        /// </summary>
+        async Task<Guid> OwnerOfAsync(Guid songId)
+        {
+            if (this.TryGetAuthedMember(out var member) && member != null)
+                return member.Id;
+            var owners = await _database.GetAsync(m => m.MediaPurchases.Any(p => p.TrackId == songId));
+            return owners.Count == 1 ? owners[0].Id : Guid.Empty;
         }
 
         [HttpPost]
@@ -82,6 +99,20 @@ namespace CommerceZuneNet.Controllers
                     // Purchase): the catalog serves the server owner's own copy of it as a
                     // DRM-free MP3 (docs/protocol/music-downloads.md).
                     string songUrl = $"http://catalog.zune.net/v3.2/{locale}/music/track/{songId}/song.mp3";
+                    // A member with a linked OneDrive gets a ticket, so the catalog can fall
+                    // back to their OneDrive copy when the server's music folder lacks the song.
+                    if (FederationMusicClient.IsConfigured)
+                    {
+                        try
+                        {
+                            if (await FederationMusicClient.GetDownloadTicketAsync(await OwnerOfAsync(songId), songId) is { } ticket)
+                                songUrl += "?od=" + Uri.EscapeDataString(ticket);
+                        }
+                        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+                        {
+                            _logger.LogWarning(ex, "asset/location: Linked Accounts didn't answer; song {Track} without OneDrive", songId);
+                        }
+                    }
                     outputs.Add(new XElement(C + "LocationOutput",
                         new XElement(C + "InstanceID", instanceId),
                         new XElement(C + "OfferID", MediaOffers.Encode(songId, MediaOfferKind.TrackPurchase)),

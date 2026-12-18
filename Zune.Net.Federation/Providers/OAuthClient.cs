@@ -155,4 +155,16 @@ public class OAuthClient(HttpClient http, IOptions<FederationOptions> options)
         }
         return ((int)response.StatusCode, json);
     }
+
+    /// <summary>
+    /// GET without a token (for pre-authenticated URLs such as OneDrive download URLs),
+    /// returned as soon as the headers arrive so the body can be streamed on.
+    /// </summary>
+    public async Task<HttpResponseMessage> OpenAsync(string url, string? range, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (!string.IsNullOrEmpty(range))
+            request.Headers.TryAddWithoutValidation("Range", range);
+        return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
 }

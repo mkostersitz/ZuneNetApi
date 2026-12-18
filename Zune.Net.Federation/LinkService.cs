@@ -4,7 +4,8 @@ using Zune.Net.Federation.Providers;
 namespace Zune.Net.Federation;
 
 /// <summary>Links, tests, refreshes and unlinks services for a Zune account.</summary>
-public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTokens apple, ILogger<LinkService> log)
+public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTokens apple, Music.OneDriveMusicStore music,
+    ILogger<LinkService> log)
 {
     /// <summary>Refresh this long before the access token runs out.</summary>
     public static readonly TimeSpan RefreshMargin = TimeSpan.FromMinutes(10);
@@ -195,7 +196,7 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
     static bool HasMusicFolder(LinkedAccount link) =>
         link.Options.TryGetValue(MusicFolderOption, out var folder) && folder.Length > 0;
 
-    static string FolderUrl(string folder)
+    internal static string FolderUrl(string folder)
     {
         string path = string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.EscapeDataString));
         return $"https://graph.microsoft.com/v1.0/me/drive/root:/{path}?$expand=children($select=name)";
@@ -258,6 +259,8 @@ public class LinkService(FederationStore store, OAuthClient oauth, AppleMusicTok
             }
         }
         await store.DeleteLinkAsync(userName, service);
+        if (service == "onedrive")
+            await music.ClearAsync(userName);
         return revoked;
     }
 }

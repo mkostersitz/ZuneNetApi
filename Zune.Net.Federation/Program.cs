@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Zune.Net;
 using Zune.Net.Federation;
+using Zune.Net.Federation.Music;
 using Zune.Net.Federation.Providers;
 
 // Linked Accounts: a web page on the Zune server where each Zune account links the
@@ -21,6 +22,10 @@ builder.Services.AddHttpClient<OAuthClient>(c =>
 });
 builder.Services.AddTransient<LinkService>();
 builder.Services.AddHostedService<TokenRefreshService>();
+builder.Services.AddSingleton<OneDriveMusicStore>();
+builder.Services.AddTransient<OneDriveMusic>();
+if (builder.Configuration.GetValue("Federation:IndexOneDrive", true))
+    builder.Services.AddHostedService<OneDriveIndexService>();
 
 string? keysDirectory = builder.Configuration["Federation:KeysDirectory"];
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Zune.Net.Federation");
@@ -72,6 +77,7 @@ var app = builder.Build();
 try
 {
     await app.Services.GetRequiredService<FederationStore>().EnsureIndexesAsync();
+    await app.Services.GetRequiredService<OneDriveMusicStore>().EnsureIndexesAsync();
 }
 catch (Exception ex) when (ex is MongoDB.Driver.MongoException or TimeoutException)
 {

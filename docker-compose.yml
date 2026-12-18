@@ -58,6 +58,9 @@ services:
       - "traefik.http.routers.catalog-ssl-og.entrypoints=websecure"
     environment:
       << : [*env-aspnet]
+      # Linked Accounts: bought songs fall back to the buyer's OneDrive (docs/protocol/music-downloads.md)
+      ZUNE_FEDERATION_URL: http://federation:8080
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
     volumes:
       # Zune HD app packages (.zcp), served as marketplace downloads (docs/protocol/apps.md)
       - "${ZUNEHD_APPS_HOST_DIR:-./zunehd-apps}:/data/zunehd-apps:ro"
@@ -113,6 +116,9 @@ services:
       - "traefik.http.routers.commerce-ssl-og.entrypoints=websecure"
     environment:
       << : [*env-aspnet]
+      # Linked Accounts: download tickets for songs in the buyer's OneDrive
+      ZUNE_FEDERATION_URL: http://federation:8080
+      ZUNE_ADMIN_KEY: ${ZUNE_ADMIN_KEY:-}
 
   inbox:
     build:

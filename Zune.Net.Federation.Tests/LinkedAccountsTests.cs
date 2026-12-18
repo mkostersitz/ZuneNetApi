@@ -60,11 +60,20 @@ public class FakeProviders : HttpMessageHandler
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/My%20Music?"))
             return Json(new { name = "My Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 871 },
                 children = new[] { new { name = "Dire Straits" } } });
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/items/musicfolder/delta"))
+            return OneDriveDelta(url);
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/items/") && url.Contains("downloadUrl"))
+        {
+            string id = request.RequestUri!.AbsolutePath.Split('/')[^1];
+            return Json(new Dictionary<string, object> { ["id"] = id, ["@microsoft.graph.downloadUrl"] = $"https://download.test/{id}" });
+        }
+        if (url.StartsWith("https://download.test/"))
+            return Download(request);
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/root:/Music?"))
-            return Json(new { name = "Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 3 },
+            return Json(new { id = "musicfolder", name = "Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 3 },
                 children = new[] { new { name = "AC DC" }, new { name = "Accept" } } });
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/special/music?") && !NoSpecialMusic)
-            return Json(new { name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
+            return Json(new { id = "music1", name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
         if (url == "https://oauth2.googleapis.com/revoke")
         {
             RevokeCalls++;
@@ -75,6 +84,74 @@ public class FakeProviders : HttpMessageHandler
 
     static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+
+    const string Delta = "https://graph.microsoft.com/v1.0/me/drive/items/musicfolder/delta";
+
+    /// <summary>
+    /// A OneDrive music folder through Graph delta: two pages for the first scan, then one
+    /// change set (a song deleted, one added).
+    /// </summary>
+    static HttpResponseMessage OneDriveDelta(string url)
+    {
+        static object Folder(string id, string name, string parent) => new { id, name, folder = new { childCount = 1 }, parentReference = new { id = parent } };
+        static object File(string id, string name, string parent, object? audio = null) => audio == null
+            ? new { id, name, size = 100, file = new { mimeType = "audio/mpeg" }, parentReference = new { id = parent } }
+            : new { id, name, size = 100, file = new { mimeType = "audio/mpeg" }, parentReference = new { id = parent }, audio };
+
+        if (url.Contains("token=page2"))
+            return Json(new Dictionary<string, object>
+            {
+                ["value"] = new object[] { File("shark", "Fast as a Shark.wma", "musicfolder", new { artist = "Accept", title = "Fast as a Shark", duration = 230000 }) },
+                ["@odata.deltaLink"] = Delta + "?token=after-full",
+            });
+        if (url.Contains("token=after-full"))
+            return Json(new Dictionary<string, object>
+            {
+                ["value"] = new object[]
+                {
+                    new { id = "bells", name = "01 Hells Bells.mp3", deleted = new { state = "deleted" }, parentReference = new { id = "album" } },
+                    File("shoot", "02 Shoot to Thrill.mp3", "album"),
+                },
+                ["@odata.deltaLink"] = Delta + "?token=after-change",
+            });
+        if (url.Contains("$select="))
+            return Json(new Dictionary<string, object>
+            {
+                ["value"] = new object[]
+                {
+                    new { id = "musicfolder", name = "Music", folder = new { childCount = 3 } },
+                    Folder("acdc", "AC DC", "musicfolder"),
+                    Folder("album", "Back in Black", "acdc"),
+                    File("bells", "01 Hells Bells.mp3", "album"),
+                    File("balls", "Balls.mp3", "musicfolder", new { artist = "Accept", album = "Balls to the Wall", title = "Balls to the Wall", duration = 345000 }),
+                    new { id = "cover", name = "cover.jpg", file = new { mimeType = "image/jpeg" }, parentReference = new { id = "album" } },
+                },
+                ["@odata.nextLink"] = Delta + "?token=page2",
+            });
+        return new HttpResponseMessage(HttpStatusCode.Gone);
+    }
+
+    /// <summary>Pre-authenticated download URLs: the file is "MP3DATA-{id}"; the WMA carries Windows Media DRM.</summary>
+    static HttpResponseMessage Download(HttpRequestMessage request)
+    {
+        if (request.Headers.Authorization != null)
+            return new HttpResponseMessage(HttpStatusCode.BadRequest);
+        string id = request.RequestUri!.AbsolutePath.Trim('/');
+        byte[] data = id == "shark"
+            ? Guid.Parse("2211b3fb-bd23-11d2-b4b7-00a0c955fc6e").ToByteArray()
+            : Encoding.ASCII.GetBytes("MP3DATA-" + id);
+        if (request.Headers.Range?.Ranges.FirstOrDefault() is { } range)
+        {
+            long from = range.From ?? 0, to = Math.Min(range.To ?? data.Length - 1, data.Length - 1);
+            var part = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(data[(int)from..(int)(to + 1)]),
+            };
+            part.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, data.Length);
+            return part;
+        }
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+    }
 }
 
 public sealed class FederationFixture : IDisposable
@@ -100,6 +177,7 @@ public sealed class FederationFixture : IDisposable
             b.UseSetting("Federation:PublicBaseUrl", "https://accounts.test");
             b.UseSetting("Federation:KeysDirectory", "");
             b.UseSetting("Federation:AdminKey", AdminKey);
+            b.UseSetting("Federation:IndexOneDrive", "false");
             b.UseSetting("Federation:Providers:spotify:ClientId", "spotify-client");
             b.UseSetting("Federation:Providers:spotify:ClientSecret", "spotify-secret");
             b.UseSetting("Federation:Providers:onedrive:ClientId", "onedrive-client");
@@ -122,9 +200,9 @@ public sealed class FederationFixture : IDisposable
 
 public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<FederationFixture>
 {
-    static readonly Regex CsrfField = new("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"");
+    internal static readonly Regex CsrfField = new("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"");
 
-    async Task<HttpClient> SignedInClientAsync(string userName)
+    internal static async Task<HttpClient> SignedInClientAsync(FederationFixture fx, string userName)
     {
         if (await fx.Db.GetLocalAccountAsync(userName) == null)
             await fx.Db.UpsertLocalAccountAsync(PasswordHasher.CreateAccount(userName, "zune-pass"));
@@ -146,10 +224,10 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         return client;
     }
 
-    static async Task<string> CsrfAsync(HttpClient client) =>
+    internal static async Task<string> CsrfAsync(HttpClient client) =>
         CsrfField.Match(await client.GetStringAsync("/")).Groups[1].Value;
 
-    static Task<HttpResponseMessage> PostFormAsync(HttpClient client, string url, string csrf, params (string, string)[] fields)
+    internal static Task<HttpResponseMessage> PostFormAsync(HttpClient client, string url, string csrf, params (string, string)[] fields)
     {
         var form = fields.Select(f => new KeyValuePair<string, string>(f.Item1, f.Item2)).ToList();
         form.Add(new("__RequestVerificationToken", csrf));
@@ -158,7 +236,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
 
     async Task<(HttpClient Client, string Csrf)> LinkSpotifyAsync(string userName)
     {
-        var client = await SignedInClientAsync(userName);
+        var client = await SignedInClientAsync(fx, userName);
         string csrf = await CsrfAsync(client);
         var start = await PostFormAsync(client, "/link/spotify/start", csrf);
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
@@ -209,7 +287,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Start_sends_the_browser_to_the_provider_with_PKCE()
     {
-        var client = await SignedInClientAsync("startuser");
+        var client = await SignedInClientAsync(fx, "startuser");
         var response = await PostFormAsync(client, "/link/spotify/start", await CsrfAsync(client));
         var location = response.Headers.Location!;
         Assert.Equal("accounts.spotify.com", location.Host);
@@ -245,7 +323,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Start_without_csrf_token_is_refused()
     {
-        var client = await SignedInClientAsync("csrfuser");
+        var client = await SignedInClientAsync(fx, "csrfuser");
         var response = await client.PostAsync("/link/spotify/start", new FormUrlEncodedContent([]));
         Assert.Equal("/?notice=bad-request", response.Headers.Location!.OriginalString);
     }
@@ -273,11 +351,11 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task A_state_from_another_account_is_refused()
     {
-        var alice = await SignedInClientAsync("alice");
+        var alice = await SignedInClientAsync(fx, "alice");
         var start = await PostFormAsync(alice, "/link/spotify/start", await CsrfAsync(alice));
         string state = QueryHelpers.ParseQuery(start.Headers.Location!.Query)["state"]!;
 
-        var bob = await SignedInClientAsync("bob");
+        var bob = await SignedInClientAsync(fx, "bob");
         var callback = await bob.GetAsync($"/link/spotify/callback?code=good-code&state={Uri.EscapeDataString(state)}");
         Assert.Equal("/?notice=failed&service=spotify&detail=invalid_state", callback.Headers.Location!.OriginalString);
     }
@@ -285,7 +363,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Provider_denial_comes_back_as_a_notice()
     {
-        var client = await SignedInClientAsync("denyuser");
+        var client = await SignedInClientAsync(fx, "denyuser");
         var callback = await client.GetAsync("/link/spotify/callback?error=access_denied&state=x");
         Assert.Equal("/?notice=denied&service=spotify&detail=access_denied", callback.Headers.Location!.OriginalString);
         Assert.Contains("Spotify sign-in was cancelled (access_denied).", await client.GetStringAsync(callback.Headers.Location!.OriginalString));
@@ -303,7 +381,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task OneDrive_test_uses_the_chosen_music_folder()
     {
-        var client = await SignedInClientAsync("driveuser");
+        var client = await SignedInClientAsync(fx, "driveuser");
         string csrf = await CsrfAsync(client);
         var start = await PostFormAsync(client, "/link/onedrive/start", csrf);
         Assert.Equal("select_account", QueryHelpers.ParseQuery(start.Headers.Location!.Query)["prompt"]);
@@ -329,7 +407,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task OneDrive_test_falls_back_to_a_top_level_Music_folder()
     {
-        var client = await SignedInClientAsync("nospecialuser");
+        var client = await SignedInClientAsync(fx, "nospecialuser");
         string csrf = await CsrfAsync(client);
         var start = await PostFormAsync(client, "/link/onedrive/start", csrf);
         string state = QueryHelpers.ParseQuery(start.Headers.Location!.Query)["state"]!;
@@ -407,7 +485,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Subscriptions_keep_only_known_services()
     {
-        var client = await SignedInClientAsync("subuser");
+        var client = await SignedInClientAsync(fx, "subuser");
         await PostFormAsync(client, "/subscriptions", await CsrfAsync(client),
             ("service", "primevideo"), ("service", "disneyplus"), ("service", "bogus"));
         var api = fx.Factory.CreateClient();
@@ -420,7 +498,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Pending_purchase_round_trip()
     {
-        var client = await SignedInClientAsync("buyuser");
+        var client = await SignedInClientAsync(fx, "buyuser");
         var api = fx.Factory.CreateClient();
         api.DefaultRequestHeaders.Add("X-Zune-Admin-Key", FederationFixture.AdminKey);
 
@@ -438,7 +516,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         Assert.Contains("href=\"https://www.amazon.com/dp/B000TEST\"", page);
 
         // Someone else can't resolve it.
-        var other = await SignedInClientAsync("otherbuyer");
+        var other = await SignedInClientAsync(fx, "otherbuyer");
         await PostFormAsync(other, $"/purchases/{id}/bought", await CsrfAsync(other));
         Assert.Contains("I bought it", await client.GetStringAsync("/"));
 
@@ -450,7 +528,7 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
     [Fact]
     public async Task Setup_page_lists_redirect_uris()
     {
-        var client = await SignedInClientAsync("setupuser");
+        var client = await SignedInClientAsync(fx, "setupuser");
         string page = await client.GetStringAsync("/setup");
         Assert.Contains("https://accounts.test/link/onedrive/callback", page);
         Assert.Contains("https://accounts.test/link/youtube/callback", page);

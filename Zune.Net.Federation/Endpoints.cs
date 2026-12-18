@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Options;
 using Zune.DB;
 using Zune.DB.Models;
+using Zune.Net.Federation.Music;
 using Zune.Net.Federation.Pages;
 using Zune.Net.Federation.Providers;
 using static Zune.Net.Federation.Pages.Html;
@@ -35,6 +36,7 @@ public static partial class Endpoints
         app.MapPost("/link/{service}/test", TestLink).RequireAuthorization();
         app.MapPost("/link/{service}/unlink", Unlink).RequireAuthorization();
         app.MapPost("/link/onedrive/folder", SetOneDriveFolder).RequireAuthorization();
+        app.MapPost("/link/onedrive/scan", ScanOneDrive).RequireAuthorization();
         app.MapGet("/link/applemusic", AppleMusicPage).RequireAuthorization();
         app.MapPost("/link/applemusic/token", AppleMusicToken).RequireAuthorization();
 
@@ -96,7 +98,8 @@ public static partial class Endpoints
             "unlinked" => ($"{name} is unlinked and its tokens are deleted.", false),
             "unlinked-revoked" => ($"{name} is unlinked; the provider revoked the token and it is deleted here.", false),
             "tested" => ($"{name} tested. The result is in the table.", false),
-            "folder" => ("Music folder saved. Press Test to check it.", false),
+            "folder" => ("Music folder saved. Press Test to check it, then Scan music.", false),
+            "scanned" => ("OneDrive music scanned. The result is under the OneDrive row.", false),
             "bad-folder" => ("That folder path isn't valid. Use a path like Music or Media/Music.", true),
             "subscriptions" => ("Your subscriptions are saved.", false),
             "purchase-added" => ("Test purchase added below. Open the store, then mark it bought or cancel it.", false),
@@ -178,7 +181,7 @@ public static partial class Endpoints
     // ---- The Linked Accounts page ----
 
     static async Task<IResult> Home(HttpContext ctx, IAntiforgery antiforgery, FederationStore store,
-        OAuthClient oauth, AppleMusicTokens apple)
+        OAuthClient oauth, AppleMusicTokens apple, OneDriveMusicStore music)
     {
         var user = User(ctx);
         var tokens = antiforgery.GetAndStoreTokens(ctx);
@@ -186,6 +189,7 @@ public static partial class Endpoints
         var links = (await store.ListLinksAsync(user.UserName)).ToDictionary(l => l.Service);
         var subscriptions = await store.GetSubscriptionsAsync(user.UserName);
         var purchases = await store.ListPurchasesAsync(user.UserName);
+        var oneDriveSync = links.ContainsKey("onedrive") ? await music.GetSyncAsync(user.UserName) : null;
         var (notice, isError) = NoticeText(ctx.Request);
 
         var sb = new StringBuilder();
@@ -199,7 +203,8 @@ public static partial class Endpoints
         foreach (var provider in ProviderCatalog.OAuth)
             sb.Append(ServiceRow(provider.Key, provider.Name, provider.Media, provider.Notes,
                 links.GetValueOrDefault(provider.Key), oauth.ClientFor(provider) != null, store.CanStoreTokens,
-                provider.ManageAccessUrl, csrf, $"/link/{provider.Key}/start", startIsPost: true));
+                provider.ManageAccessUrl, csrf, $"/link/{provider.Key}/start", startIsPost: true,
+                provider.Key == "onedrive" ? oneDriveSync : null));
         sb.Append(ServiceRow(ProviderCatalog.AppleMusicKey, "Apple Music", "Music, Music Videos",
             "Needs an Apple Developer Program membership on the server operator. Full songs only play in Apple's player.",
             links.GetValueOrDefault(ProviderCatalog.AppleMusicKey), apple.IsConfigured, store.CanStoreTokens,
@@ -253,7 +258,8 @@ public static partial class Endpoints
     }
 
     static string ServiceRow(string key, string name, string media, string? notes, LinkedAccount? link,
-        bool configured, bool canStore, string manageUrl, string csrf, string startUrl, bool startIsPost)
+        bool configured, bool canStore, string manageUrl, string csrf, string startUrl, bool startIsPost,
+        OneDriveSync? sync = null)
     {
         var sb = new StringBuilder();
         sb.Append($"<tr><td><strong>{E(name)}</strong><br><small>{E(media)}</small>");
@@ -293,6 +299,15 @@ public static partial class Endpoints
                 sb.Append($"<form method=\"post\" action=\"/link/onedrive/folder\" class=\"inline\">{csrf}");
                 sb.Append($"<label class=\"quiet\">Music folder <input name=\"folder\" value=\"{E(folder)}\" placeholder=\"OneDrive's Music folder\" size=\"18\"></label> ");
                 sb.Append("<button class=\"secondary\">Save</button></form>");
+                sb.Append($"<form method=\"post\" action=\"/link/onedrive/scan\" class=\"inline\">{csrf}<button class=\"secondary\">Scan music</button></form>");
+                sb.Append("<br><small>");
+                if (sync?.LastScan == null)
+                    sb.Append("Music not scanned yet. It is scanned every 30 minutes, or press Scan music.");
+                else if (sync.LastError != null)
+                    sb.Append($"{E(sync.LastError)} {When(sync.LastScan)}");
+                else
+                    sb.Append($"Music: {sync.TrackCount} song(s) in {E(sync.FolderPath)}, scanned {When(sync.LastScan)}. Songs you buy in Zune download from here when this server doesn't have them.");
+                sb.Append("</small>");
             }
         }
         sb.Append("</td></tr>");
@@ -371,6 +386,14 @@ public static partial class Endpoints
             return Back("bad-folder");
         await store.SetOptionAsync(User(ctx).UserName, "onedrive", LinkService.MusicFolderOption, folder);
         return Back("folder");
+    }
+
+    static async Task<IResult> ScanOneDrive(HttpContext ctx, IAntiforgery antiforgery, OneDriveMusic onedrive)
+    {
+        if (!await CsrfOk(ctx, antiforgery))
+            return Back("bad-request");
+        await onedrive.ScanAsync(User(ctx).UserName, full: true, ctx.RequestAborted);
+        return Back("scanned");
     }
 
     static async Task<IResult> Unlink(string service, HttpContext ctx, IAntiforgery antiforgery, LinkService links)
@@ -545,6 +568,8 @@ public static partial class Endpoints
             return await next(ctx);
         });
 
+        MapMusicApi(api);
+
         // A fresh access token for an adapter (phase 1+). Refreshes first if it is about to expire.
         api.MapGet("/users/{userName}/links/{service}/token", async (string userName, string service, LinkService links) =>
         {
@@ -591,6 +616,55 @@ public static partial class Endpoints
             return Results.Json(new { id = purchase.Id }, statusCode: StatusCodes.Status201Created);
         });
     }
+
+    /// <summary>
+    /// Songs from a linked OneDrive (phase 1). Commerce asks for a ticket when the Zune
+    /// software wants a bought song's download location; the catalog redeems it while serving
+    /// song.mp3 and streams the file through. See docs/protocol/music-downloads.md.
+    /// </summary>
+    static void MapMusicApi(RouteGroupBuilder api)
+    {
+        api.MapPost("/members/{memberId:guid}/downloads", async (Guid memberId, NewDownload body, OneDriveMusicStore music) =>
+        {
+            var sync = await music.GetSyncByMemberAsync(memberId);
+            if (sync == null || sync.TrackCount == 0 || body.TrackId == Guid.Empty)
+                return Results.NotFound();
+            string ticket = await music.AddTicketAsync(sync.UserName, body.TrackId);
+            return Results.Json(new { ticket }, statusCode: StatusCodes.Status201Created);
+        });
+
+        api.MapGet("/downloads/{ticket}/{trackId:guid}", async (string ticket, Guid trackId, string? artist, string? title,
+            string? album, long? durationMs, HttpContext ctx, OneDriveMusicStore music, OneDriveMusic onedrive) =>
+        {
+            var t = await music.GetTicketAsync(ticket);
+            if (t == null || t.TrackId != trackId)
+                return Results.NotFound();
+            var track = await onedrive.FindAsync(t.UserName, artist, title, album, TimeSpan.FromMilliseconds(durationMs ?? 0));
+            if (track == null)
+                return Results.NotFound();
+            var response = await onedrive.OpenAsync(t.UserName, track, ctx.Request.Headers.Range, ctx.RequestAborted);
+            if (response == null)
+                return Results.NotFound();
+            ctx.Response.RegisterForDispose(response);
+            ctx.Response.StatusCode = (int)response.StatusCode;
+            ctx.Response.ContentType = track.ContentType;
+            var content = response.Content.Headers;
+            if (content.ContentLength is long length)
+                ctx.Response.ContentLength = length;
+            if (content.ContentRange != null)
+                ctx.Response.Headers.ContentRange = content.ContentRange.ToString();
+            ctx.Response.Headers.AcceptRanges = "bytes";
+            ctx.Response.Headers["X-OneDrive-Name"] = Uri.EscapeDataString(track.Name);
+            await using var stream = await response.Content.ReadAsStreamAsync(ctx.RequestAborted);
+            await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+            return Results.Empty;
+        });
+
+        api.MapPost("/users/{userName}/onedrive/scan", async (string userName, bool? full, OneDriveMusic onedrive) =>
+            Results.Json(new { result = await onedrive.ScanAsync(ZuneNetContext.NormalizeUserName(userName), full ?? false) }));
+    }
+
+    public record NewDownload(Guid TrackId);
 
     public record NewPurchase(string? Service, string? Title, string? StoreUrl, string? Offer, string? PriceText, string? MediaType, string? Source);
 }

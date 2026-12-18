@@ -6,7 +6,9 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Threading.Tasks;
 using Zune.Net.Catalog.Library;
+using Microsoft.AspNetCore.Http;
 using Zune.Net.Helpers;
+using Zune.Net.Music;
 using Zune.Xml.Catalog;
 
 namespace Zune.Net.Catalog.Controllers.Music
@@ -65,7 +67,7 @@ namespace Zune.Net.Catalog.Controllers.Music
         /// download as the 30 second preview.
         /// </summary>
         [HttpGet, HttpHead, Route("{mbid}/song.mp3")]
-        public async Task<IActionResult> Song(Guid mbid, [FromServices] ILogger<TrackController> logger)
+        public async Task<IActionResult> Song(Guid mbid, [FromServices] ILogger<TrackController> logger, [FromQuery] string od = null)
         {
             MusicLibrary.Logger ??= logger;
             var track = MusicBrainz.GetTrackByMBID(mbid);
@@ -79,6 +81,38 @@ namespace Zune.Net.Catalog.Controllers.Music
                 logger.LogInformation("song {Track} ({Artist} - {Title}) is {Path}", mbid,
                     track.PrimaryArtist?.Title, track.Title?.Value, entry.Path);
                 return PhysicalFile(entry.Path, entry.ContentType, enableRangeProcessing: true);
+            }
+
+            // od: a ticket from commerce for the buyer's linked OneDrive (Linked Accounts).
+            if (!string.IsNullOrEmpty(od))
+            {
+                try
+                {
+                    var remote = await FederationMusicClient.OpenDownloadAsync(od, mbid, track.PrimaryArtist?.Title,
+                        track.Title?.Value, track.Album?.Title, (TimeSpan)track.Duration, Request.Headers.Range, HttpContext.RequestAborted);
+                    if (remote != null)
+                    {
+                        logger.LogInformation("song {Track} ({Artist} - {Title}) streams from the buyer's OneDrive", mbid,
+                            track.PrimaryArtist?.Title, track.Title?.Value);
+                        HttpContext.Response.RegisterForDispose(remote);
+                        Response.StatusCode = (int)remote.StatusCode;
+                        Response.Headers.AcceptRanges = "bytes";
+                        if (remote.Content.Headers.ContentRange is { } range)
+                            Response.Headers.ContentRange = range.ToString();
+                        if (remote.Content.Headers.ContentLength is long length)
+                            Response.ContentLength = length;
+                        Response.ContentType = remote.Content.Headers.ContentType?.ToString() ?? "audio/mpeg";
+                        if (HttpMethods.IsHead(Request.Method))
+                            return new EmptyResult();
+                        await using var body = await remote.Content.ReadAsStreamAsync(HttpContext.RequestAborted);
+                        await body.CopyToAsync(Response.Body, HttpContext.RequestAborted);
+                        return new EmptyResult();
+                    }
+                }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "song {Track}: the OneDrive copy couldn't be opened", mbid);
+                }
             }
 
             logger.LogWarning("song {Track} ({Artist} - {Title}, {Album}) is not in the music library; sending the preview",

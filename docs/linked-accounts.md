@@ -1,17 +1,18 @@
-# Linked Accounts (phase 0)
+# Linked Accounts (phases 0 and 1)
 
 `Zune.Net.Federation` is a small web page on the Zune server where each Zune account links
 the streaming and cloud services it already uses. Phase 0 is the platform only: sign-in with
 the Zune account, linking and unlinking, encrypted token storage with automatic refresh, a
 "Test" button per service, subscription checkboxes for services with no sign-in, and a list of
-pending purchases. Nothing shows up in the Zune software yet; later phases add the adapters
-that read the linked libraries.
+pending purchases. Phase 1 indexes the music folder of a linked OneDrive, so songs bought in
+the Zune Marketplace download from the buyer's OneDrive when the server's own music folder
+doesn't have them (see [OneDrive music](#onedrive-music-phase-1)).
 
 ## What each service supports
 
 | Service | How it links | Phase 0 test |
 | --- | --- | --- |
-| OneDrive | Microsoft identity OAuth, personal accounts (`Files.Read`) | Names the music folder, its item count and first few items. Defaults to OneDrive's Music special folder, which can be a different folder than the one called "Music" (e.g. "Music 1"); If the drive has no Music special folder (a read-only app can't create one), the test falls back to a top-level `/Music`. Set **Music folder** on the OneDrive row to pick another. |
+| OneDrive | Microsoft identity OAuth, personal accounts (`Files.Read`) | Names the music folder, its item count and first few items. Defaults to OneDrive's Music special folder, which can be a different folder than the one called "Music" (e.g. "Music 1"). If the drive has no Music special folder (a read-only app can't create one), the test falls back to a top-level `/Music`. Set **Music folder** on the OneDrive row to pick another. |
 | Spotify | OAuth + PKCE (development-mode app: Premium owner, 5 users) | Counts saved songs |
 | YouTube | Google OAuth (`youtube.readonly`) | Counts playlists |
 | Amazon Music | Login with Amazon | Reads the Amazon profile; the music API itself is a closed beta |
@@ -60,6 +61,30 @@ On HomeServer the nginx `cache` container owns port 443, so it needs a `server` 
 chosen name that proxies to the `federation` container (port 8080) with `X-Forwarded-Proto`
 and `X-Forwarded-Host` set.
 
+## OneDrive music (phase 1)
+
+The federation service indexes the music folder of every linked OneDrive: the folder chosen
+in **Music folder**, else OneDrive's Music special folder, else a top-level `/Music`. It uses
+Graph delta queries (`/me/drive/items/{folder}/delta`), so after the first scan only changes
+are read. Scans run every 30 minutes, with a full rescan at least weekly; **Scan music** on the
+OneDrive row runs a full one now. The row shows the song count, folder and last scan.
+
+- MP3, WMA and M4A files are indexed (no file contents, only names and tags). Artist, album
+  artist, album, title and length come from Graph's `audio` facet; files without one get them
+  from the folders, `Artist/Album/NN Title.ext`, like the server's music folder.
+- Matching to a catalog song is the same as for the server's music folder
+  (`Zune.Net.Shared/Music/MusicMatch.cs`).
+- Downloads go through the server over plain http, since the Zune software rejects https
+  media. The federation service gets the file's short-lived `@microsoft.graph.downloadUrl` and
+  streams it on, Range requests included. WMA files with Windows Media DRM aren't served.
+- Unlinking OneDrive deletes its index. Choosing another folder starts a fresh index on the
+  next scan.
+
+The download path is described in [protocol/music-downloads.md](protocol/music-downloads.md).
+Catalog and commerce find the federation service through `ZUNE_FEDERATION_URL`
+(`http://federation:8080` in `docker-compose.yml`) and `ZUNE_ADMIN_KEY`; without the key the
+OneDrive fallback is off.
+
 ## Purchases (redirect and return)
 
 No service lets an outside app complete a purchase. Commerce will add a pending purchase
@@ -76,6 +101,9 @@ All calls need the `X-Zune-Admin-Key` header.
 | `GET /api/users/{user}/links/{service}/token` | A fresh access token (refreshed first if close to expiry) |
 | `GET /api/users/{user}/subscriptions` | Ticked subscription services |
 | `POST /api/users/{user}/purchases` | Adds a pending purchase: `service`, `title`, `storeUrl`, `offer`, `priceText`, `mediaType`, `source` |
+| `POST /api/users/{user}/onedrive/scan?full=true` | Scans the OneDrive music folder now; returns the one-line result |
+| `POST /api/members/{memberId}/downloads` | `{ "trackId": "<MusicBrainz recording>" }`: a download ticket (7 days) if the member has an indexed OneDrive, else 404 |
+| `GET /api/downloads/{ticket}/{trackId}?artist=&title=&album=&durationMs=` | Streams the matching OneDrive file (Range supported), or 404 |
 
 ## Security notes
 
