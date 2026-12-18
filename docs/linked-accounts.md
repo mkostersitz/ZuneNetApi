@@ -81,6 +81,8 @@ All calls need the `X-Zune-Admin-Key` header.
 
 - Tokens are encrypted with AES-256-GCM (`enc:v1`), bound to their document and field.
 - OAuth uses authorization code + PKCE and a `state` bound to the signed-in Zune account.
+- Microsoft, Google and Spotify always show their account picker (`prompt=select_account`,
+  `show_dialog=true`), so a browser signed in to one account can link another.
 - Forms carry antiforgery tokens; the session cookie is HttpOnly and SameSite=Lax.
 - Unlink deletes the tokens and calls the provider's revoke endpoint where one exists (Google).
   For the others the page links to the provider's "apps with access" page.

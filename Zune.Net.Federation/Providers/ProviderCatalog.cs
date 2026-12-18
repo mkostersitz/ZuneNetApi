@@ -60,7 +60,9 @@ public static class ProviderCatalog
             AuthorizeUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
             TokenUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
             DefaultScopes = "offline_access User.Read Files.Read",
-            ExtraAuthorizeParams = new Dictionary<string, string> { ["response_mode"] = "query" },
+            // select_account: always show Microsoft's account picker, so a browser already signed in
+            // to another Microsoft account can still link a different one ("Use another account").
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["response_mode"] = "query", ["prompt"] = "select_account" },
             ManageAccessUrl = "https://account.live.com/consent/Manage",
             ConsoleUrl = "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
             ProfileUrl = "https://graph.microsoft.com/v1.0/me",
@@ -79,6 +81,8 @@ public static class ProviderCatalog
             TokenUrl = "https://accounts.spotify.com/api/token",
             DefaultScopes = "user-library-read playlist-read-private user-read-private",
             ClientAuth = ClientAuth.Basic,
+            // show_dialog: always show the approval page, which has Spotify's "Not you?" account switch.
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["show_dialog"] = "true" },
             ManageAccessUrl = "https://www.spotify.com/account/apps/",
             ConsoleUrl = "https://developer.spotify.com/dashboard",
             ProfileUrl = "https://api.spotify.com/v1/me",
@@ -96,7 +100,8 @@ public static class ProviderCatalog
             TokenUrl = "https://oauth2.googleapis.com/token",
             DefaultScopes = "https://www.googleapis.com/auth/youtube.readonly",
             // offline + consent: Google only returns a refresh token on a fresh consent.
-            ExtraAuthorizeParams = new Dictionary<string, string> { ["access_type"] = "offline", ["prompt"] = "consent" },
+            // select_account: show the account chooser even when the browser has one Google account signed in.
+            ExtraAuthorizeParams = new Dictionary<string, string> { ["access_type"] = "offline", ["prompt"] = "select_account consent" },
             RevokeUrl = "https://oauth2.googleapis.com/revoke",
             ManageAccessUrl = "https://myaccount.google.com/connections",
             ConsoleUrl = "https://console.cloud.google.com/apis/credentials",
