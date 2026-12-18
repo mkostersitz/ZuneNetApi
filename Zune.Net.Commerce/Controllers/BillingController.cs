@@ -33,12 +33,12 @@ namespace CommerceZuneNet.Controllers
         // media types can't be bought here yet, so they are empty. Points bundles are not
         // media: they are listed only when no type is given or "PointsBundle" is asked for.
         [HttpPost]
-        public IActionResult PurchaseHistory([FromQuery] string mediaTypeOrCategory = null)
+        public async Task<IActionResult> PurchaseHistory([FromQuery] string mediaTypeOrCategory = null)
         {
             this.TryGetAuthedMember(out var member);
 
             if (string.Equals(mediaTypeOrCategory, "Track", StringComparison.OrdinalIgnoreCase))
-                return TrackPurchaseHistory(member);
+                return await TrackPurchaseHistory(member);
 
             var feed = new XElement(A + "feed",
                 new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName),
@@ -67,10 +67,35 @@ namespace CommerceZuneNet.Controllers
         // reads: the catalog track fields plus purchaseDate and mediaInstances/mediaInstance
         // (isDownloadable, licenseRight). isDownloadable is true so the app offers to
         // download the song again rather than to buy it again.
-        IActionResult TrackPurchaseHistory(Member member)
+        async Task<IActionResult> TrackPurchaseHistory(Member member)
         {
-            var purchases = (member?.MediaPurchases ?? new List<MediaPurchase>())
-                .OrderByDescending(p => p.PurchaseDate).ToList();
+            var purchases = (member?.MediaPurchases ?? new List<MediaPurchase>()).ToList();
+            // Songs from the member's linked OneDrive that MusicBrainz identified are listed
+            // too, so the Zune software offers to download them (from OneDrive, for 0 points).
+            if (member != null && LinkedMedia.Enabled)
+            {
+                var have = new HashSet<Guid>(purchases.Select(p => p.TrackId));
+                foreach (var song in await _database.ListMatchedOneDriveSongsAsync(member.Id))
+                {
+                    if (song.RecordingId is not { } id || !have.Add(id))
+                        continue;
+                    purchases.Add(new MediaPurchase
+                    {
+                        TrackId = id,
+                        OfferId = MediaOffers.Encode(id, MediaOfferKind.TrackPurchase).ToString(),
+                        Title = song.Title,
+                        TrackNumber = song.TrackNumber,
+                        Length = song.Duration,
+                        ArtistId = song.ArtistId ?? Guid.Empty,
+                        ArtistName = song.ArtistName ?? song.Artist,
+                        AlbumId = song.ReleaseId ?? Guid.Empty,
+                        AlbumTitle = song.ReleaseTitle ?? song.Album,
+                        PurchaseDate = song.Indexed,
+                        Source = OneDriveSource,
+                    });
+                }
+            }
+            purchases = purchases.OrderByDescending(p => p.PurchaseDate).ToList();
             var feed = new XElement(A + "feed",
                 new XAttribute(XNamespace.Xmlns + "a", A.NamespaceName),
                 new XElement(A + "title", new XAttribute("type", "text"), "Purchase History"),
@@ -417,7 +442,9 @@ namespace CommerceZuneNet.Controllers
                         continue;
                     var track = await LookupAsync(() => MusicBrainz.GetTrackByMBID(mediaId));
                     var purchase = FromTrack(track, mediaId, offerId, transactionId, now);
-                    purchase.Points = MediaOffers.TrackPoints;
+                    bool onOneDrive = await OnOneDriveAsync(member, mediaId, track, null);
+                    purchase.Points = onOneDrive ? 0 : MediaOffers.TrackPoints;
+                    purchase.Source = onOneDrive ? OneDriveSource : null;
                     bought.Add(purchase);
                     total += purchase.Points;
                 }
@@ -440,16 +467,20 @@ namespace CommerceZuneNet.Controllers
                             purchase.ArtistName = album.PrimaryArtist.Title;
                         }
                         purchase.BoughtAsAlbum = true;
+                        if (await OnOneDriveAsync(member, trackId, t, album.PrimaryArtist?.Title))
+                            purchase.Source = OneDriveSource;
                         newTracks.Add(purchase);
                     }
                     if (newTracks.Count == 0)
                         continue;
-                    // Owning some songs already lowers the album price to the remaining songs.
-                    int points = newTracks.Count == tracks.Count
+                    // Owning some songs already (bought here, or in the member's OneDrive)
+                    // lowers the album price to the remaining songs.
+                    var payFor = newTracks.Where(p => p.Source != OneDriveSource).ToList();
+                    int points = payFor.Count == tracks.Count
                         ? albumPoints
-                        : Math.Min(albumPoints, newTracks.Count * MediaOffers.TrackPoints);
-                    for (int i = 0; i < newTracks.Count; i++)
-                        newTracks[i].Points = points / newTracks.Count + (i < points % newTracks.Count ? 1 : 0);
+                        : Math.Min(albumPoints, payFor.Count * MediaOffers.TrackPoints);
+                    for (int i = 0; i < payFor.Count; i++)
+                        payFor[i].Points = points / payFor.Count + (i < points % payFor.Count ? 1 : 0);
                     bought.AddRange(newTracks);
                     total += points;
                 }
@@ -499,11 +530,16 @@ namespace CommerceZuneNet.Controllers
                 string instanceId = input.Element(Ns + "InstanceID")?.Value?.Trim();
                 if (!MediaOffers.TryDecode(instanceId, out var mediaId, out var kind) || kind != MediaOfferKind.TrackInstance)
                     continue;
-                if (!owned.TryGetValue(mediaId, out var purchase))
+                string ownedOffer = owned.TryGetValue(mediaId, out var purchase) ? purchase.OfferId : null;
+                // Songs in the member's linked OneDrive count as owned too.
+                if (ownedOffer == null && member != null && LinkedMedia.Enabled
+                    && await _database.GetOneDriveSongByRecordingAsync(member.Id, mediaId) != null)
+                    ownedOffer = MediaOffers.Encode(mediaId, MediaOfferKind.TrackPurchase).ToString();
+                if (ownedOffer == null)
                     continue;
                 outputs.Add(new XElement(Ns + "AcquisitionInfoOutput",
                     E("InstanceID", instanceId),
-                    E("OfferID", purchase.OfferId),
+                    E("OfferID", ownedOffer),
                     E("LicenseRight", "Purchase"),
                     E("IsDownloadable", "true")));
             }
@@ -524,6 +560,31 @@ namespace CommerceZuneNet.Controllers
             AlbumTitle = track?.Album?.Title,
             PurchaseDate = when,
         };
+
+        const string OneDriveSource = "onedrive";
+
+        /// <summary>
+        /// Whether the member already has this song in their linked OneDrive: identified as
+        /// this recording, or the same artist and title (how the download is matched).
+        /// </summary>
+        async Task<bool> OnOneDriveAsync(Member member, Guid trackId, Zune.Xml.Catalog.Track track, string fallbackArtist)
+        {
+            if (!LinkedMedia.Enabled)
+                return false;
+            try
+            {
+                if (await _database.GetOneDriveSongByRecordingAsync(member.Id, trackId) != null)
+                    return true;
+                if (track?.Title?.Value is not { } title)
+                    return false;
+                return await _database.FindOneDriveSongAsync(member.Id, track.PrimaryArtist?.Title ?? fallbackArtist,
+                    title, track.Album?.Title, (TimeSpan)track.Duration) != null;
+            }
+            catch (MongoDB.Driver.MongoException)
+            {
+                return false;
+            }
+        }
 
         // Song and album names come from MusicBrainz, as in the catalog. A failed lookup
         // still lets the purchase go through; history then shows the song without names.

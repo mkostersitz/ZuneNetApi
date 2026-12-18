@@ -20,6 +20,7 @@ namespace Zune.DB
         private readonly IMongoCollection<ProfileImage> _profileImageCollection;
         private readonly IMongoCollection<PlayRecord> _playCollection;
         private readonly IMongoCollection<FavoriteTrack> _favoriteCollection;
+        private readonly IMongoCollection<OneDriveItem> _oneDriveCollection;
         private readonly FieldProtector? _protector;
 
         /// <summary>Whether sign-in secrets are encrypted before they are stored.</summary>
@@ -49,6 +50,7 @@ namespace Zune.DB
             _profileImageCollection = mongoDatabase.GetCollection<ProfileImage>("ProfileImages");
             _playCollection = mongoDatabase.GetCollection<PlayRecord>("Plays");
             _favoriteCollection = mongoDatabase.GetCollection<FavoriteTrack>("Favorites");
+            _oneDriveCollection = mongoDatabase.GetCollection<OneDriveItem>(OneDriveCollectionName);
             _protector = FieldProtector.FromBase64(dbSettings.DataKey);
         }
 
@@ -459,6 +461,47 @@ namespace Zune.DB
 
             return entry;
         }
+
+        // ---- Linked OneDrive libraries (written by Zune.Net.Federation) ----
+
+        public const string OneDriveCollectionName = "OneDriveItems";
+
+        /// <summary>
+        /// Songs in a member's linked OneDrive filed under any of these title keys
+        /// (<see cref="SongMatcher.TitleKeys"/>), leaving out DRM-protected files.
+        /// </summary>
+        public Task<List<OneDriveItem>> FindOneDriveSongsAsync(Guid memberId, IEnumerable<string> titleKeys)
+        {
+            var keys = titleKeys.Where(k => k.Length > 0).Distinct().ToList();
+            if (keys.Count == 0)
+                return Task.FromResult(new List<OneDriveItem>());
+            var filter = Builders<OneDriveItem>.Filter.Eq(i => i.MemberId, memberId)
+                & Builders<OneDriveItem>.Filter.Eq(i => i.Kind, OneDriveKind.Music)
+                & Builders<OneDriveItem>.Filter.Ne(i => i.Protected, true)
+                & Builders<OneDriveItem>.Filter.AnyIn(i => i.TitleKeys, keys);
+            return _oneDriveCollection.Find(filter).ToListAsync();
+        }
+
+        /// <summary>
+        /// The member's OneDrive song (if any) for a catalog song, matched by artist and title
+        /// the same way as the server's own music folder.
+        /// </summary>
+        public async Task<OneDriveItem?> FindOneDriveSongAsync(Guid memberId, string? artist, string? title, string? album, TimeSpan duration)
+        {
+            var candidates = await FindOneDriveSongsAsync(memberId, SongMatcher.TitleKeys(title));
+            return SongMatcher.Pick(candidates, artist, title, album, duration);
+        }
+
+        /// <summary>Songs in the member's OneDrive that MusicBrainz identified, for purchase history.</summary>
+        public Task<List<OneDriveItem>> ListMatchedOneDriveSongsAsync(Guid memberId) =>
+            _oneDriveCollection.Find(i => i.MemberId == memberId && i.Kind == OneDriveKind.Music
+                && i.MatchState == OneDriveMatch.Matched && i.RecordingId != null && i.Protected != true)
+                .ToListAsync();
+
+        /// <summary>Whether the member's OneDrive has a song MusicBrainz identified as this recording.</summary>
+        public async Task<OneDriveItem?> GetOneDriveSongByRecordingAsync(Guid memberId, Guid recordingId) =>
+            await _oneDriveCollection.Find(i => i.MemberId == memberId && i.Kind == OneDriveKind.Music
+                && i.RecordingId == recordingId && i.Protected != true).FirstOrDefaultAsync();
 
         public Task ClearImagesAsync() => _imageCollection.DeleteManyAsync(_ => true);
     }

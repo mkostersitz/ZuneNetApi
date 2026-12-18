@@ -1,11 +1,11 @@
-# Linked Accounts (phase 0)
+# Linked Accounts (phases 0 and 1)
 
 `Zune.Net.Federation` is a small web page on the Zune server where each Zune account links
 the streaming and cloud services it already uses. Phase 0 is the platform only: sign-in with
 the Zune account, linking and unlinking, encrypted token storage with automatic refresh, a
 "Test" button per service, subscription checkboxes for services with no sign-in, and a list of
-pending purchases. Nothing shows up in the Zune software yet; later phases add the adapters
-that read the linked libraries.
+pending purchases. Phase 1 adds the first adapter, OneDrive (below); the other services
+still only link.
 
 ## What each service supports
 
@@ -66,6 +66,38 @@ No service lets an outside app complete a purchase. Commerce will add a pending 
 through the API when Buy is pressed on a linked item; the page shows it with **Open store**,
 **I bought it** and **Cancel**. Phase 0 has an **Add a test purchase** form to try the flow.
 
+## Phase 1: OneDrive in the Zune software
+
+Linking OneDrive starts an index of the music, pictures and videos folders, kept in the
+`OneDriveItems` collection and refreshed every 30 minutes (or with **Scan now**).
+
+- **Folders**: the Music folder works as for the Test button. Pictures defaults to
+  OneDrive's Pictures special folder, Videos to a top-level `/Videos`; both can be set on
+  the OneDrive row. Changing a folder re-indexes that kind from scratch.
+- **Delta sync**: each folder is read with Graph's `delta` query and the delta link is
+  kept (`OneDriveIndexState`), so later scans only read what changed. An expired link
+  (HTTP 410) starts over.
+- **Songs**: MP3, WMA and M4A. Tags come from OneDrive's `audio` facet; missing ones come
+  from the path (`Artist/Album/NN Title.ext`), as for the server's music folder. WMA files
+  under Windows Media DRM (checked from the first 64 KB) are listed as protected and never
+  offered.
+- **MusicBrainz**: each song is looked up (recording, artist and album; about 250 per scan,
+  as MusicBrainz allows one request a second) so it can be listed by its recording id.
+- **Pictures and videos** are indexed (JPEG, PNG, GIF, BMP; WMV, MP4, M4V, AVI, MOV) for
+  later phases; nothing serves them yet.
+- **Unlinking** OneDrive, or linking a different Microsoft account, deletes the index.
+
+What the Zune software sees (needs `ZUNE_ADMIN_KEY` set for catalog and commerce, which
+`docker-compose.yml` passes on):
+
+- **Buying a song you have in OneDrive costs 0 points.** An album costs only the songs you
+  don't have yet. The purchase is recorded with `Source` `onedrive`.
+- **Purchase history** (`purchaseHistory` Track feed, `verifypastpurchase`) also lists the
+  OneDrive songs MusicBrainz identified, so the Zune software offers to download them again.
+- **Downloads** come from OneDrive: commerce adds the member id and a signature to the song
+  URL, and catalog streams the member's file over plain http (see
+  [protocol/music-downloads.md](protocol/music-downloads.md)).
+
 ## API for other Zune services
 
 All calls need the `X-Zune-Admin-Key` header.
@@ -75,12 +107,16 @@ All calls need the `X-Zune-Admin-Key` header.
 | `GET /api/users/{user}/links` | Linked services and their status |
 | `GET /api/users/{user}/links/{service}/token` | A fresh access token (refreshed first if close to expiry) |
 | `GET /api/users/{user}/subscriptions` | Ticked subscription services |
+| `GET /api/users/{user}/onedrive` | OneDrive index counts and each folder's last scan |
+| `GET /api/users/{user}/onedrive/items/{itemId}/download` | `{url, name, size, mimeType}`: a short-lived download URL (404 for DRM-protected files) |
 | `POST /api/users/{user}/purchases` | Adds a pending purchase: `service`, `title`, `storeUrl`, `offer`, `priceText`, `mediaType`, `source` |
 
 ## Security notes
 
 - Tokens are encrypted with AES-256-GCM (`enc:v1`), bound to their document and field.
 - OAuth uses authorization code + PKCE and a `state` bound to the signed-in Zune account.
+- Microsoft, Google and Spotify always show their account picker (`prompt=select_account`,
+  `show_dialog=true`), so a browser signed in to one account can link another.
 - Forms carry antiforgery tokens; the session cookie is HttpOnly and SameSite=Lax.
 - Unlink deletes the tokens and calls the provider's revoke endpoint where one exists (Google).
   For the others the page links to the provider's "apps with access" page.

@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Zune.DB;
+using Zune.Net.Federation.OneDrive;
 using Zune.Net.Federation.Providers;
 using Xunit;
 
@@ -26,6 +27,8 @@ public class FakeProviders : HttpMessageHandler
     public string? LastTokenBody;
     public bool RejectRefresh;
     public bool NoSpecialMusic;
+    /// <summary>The music folder's delta pages: the first scan, then the next one.</summary>
+    public int MusicDeltaCalls;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -64,7 +67,20 @@ public class FakeProviders : HttpMessageHandler
             return Json(new { name = "Music", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 3 },
                 children = new[] { new { name = "AC DC" }, new { name = "Accept" } } });
         if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/special/music?") && !NoSpecialMusic)
-            return Json(new { name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
+            return Json(new { id = "music-1", name = "Music 1", parentReference = new { path = "/drive/root:" }, folder = new { childCount = 2 } });
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/items/music-1/delta"))
+            return Json(MusicDelta(url));
+        if (url.StartsWith("https://graph.microsoft.com/v1.0/me/drive/items/") && url.Contains("downloadUrl"))
+        {
+            string id = request.RequestUri.Segments[^1];
+            return Json(new Dictionary<string, object> { ["id"] = id, ["@microsoft.graph.downloadUrl"] = $"https://download.test/{id}" });
+        }
+        if (url == "https://download.test/locked")
+            // An ASF header with a Content Encryption Object: Windows Media DRM.
+            return new HttpResponseMessage(HttpStatusCode.PartialContent)
+            { Content = new ByteArrayContent([.. new byte[16], .. Guid.Parse("2211b3fb-bd23-11d2-b4b7-00a0c955fc6e").ToByteArray()]) };
+        if (url == "https://download.test/plain")
+            return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(new byte[64]) };
         if (url == "https://oauth2.googleapis.com/revoke")
         {
             RevokeCalls++;
@@ -73,8 +89,61 @@ public class FakeProviders : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
+    object MusicDelta(string url)
+    {
+        MusicDeltaCalls++;
+        if (url.Contains("token=next"))
+            // The second scan: one song deleted, nothing else changed.
+            return new Dictionary<string, object>
+            {
+                ["value"] = new object[] { new { id = "song-2", deleted = new { state = "deleted" } } },
+                ["@odata.deltaLink"] = "https://graph.microsoft.com/v1.0/me/drive/items/music-1/delta?token=next",
+            };
+        return new Dictionary<string, object>
+        {
+            ["value"] = new object[]
+            {
+                new { id = "music-1", name = "Music 1", folder = new { childCount = 1 } },
+                new { id = "artist-1", name = "Dire Straits", folder = new { childCount = 1 }, parentReference = new { id = "music-1" } },
+                new { id = "album-1", name = "Brothers in Arms", folder = new { childCount = 3 }, parentReference = new { id = "artist-1" } },
+                new
+                {
+                    id = "song-1", name = "02 Money for Nothing.mp3", size = 8_000_000, parentReference = new { id = "album-1" },
+                    file = new { mimeType = "audio/mpeg" },
+                    audio = new { artist = "Dire Straits", album = "Brothers in Arms", title = "Money for Nothing", track = 2, duration = 506000 },
+                },
+                // No tags: artist and album come from the folders, the title from the file name.
+                new { id = "song-2", name = "03 - Walk of Life.mp3", size = 5_000_000, parentReference = new { id = "album-1" }, file = new { mimeType = "audio/mpeg" } },
+                new { id = "locked", name = "Your Latest Trick.wma", size = 6_000_000, parentReference = new { id = "album-1" }, file = new { mimeType = "audio/x-ms-wma" } },
+                new { id = "plain", name = "Why Worry.wma", size = 6_000_000, parentReference = new { id = "album-1" }, file = new { mimeType = "audio/x-ms-wma" } },
+                new { id = "cover", name = "folder.jpg", size = 1000, parentReference = new { id = "album-1" }, file = new { mimeType = "image/jpeg" } },
+            },
+            ["@odata.deltaLink"] = "https://graph.microsoft.com/v1.0/me/drive/items/music-1/delta?token=next",
+        };
+    }
+
     static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
+}
+
+/// <summary>Identifies "Money for Nothing" only, without calling MusicBrainz.</summary>
+public class FakeMatcher() : MusicBrainzMatcher(Microsoft.Extensions.Logging.Abstractions.NullLogger<MusicBrainzMatcher>.Instance)
+{
+    public static readonly Guid MoneyForNothing = Guid.Parse("5e8c2a5a-6d0c-4b2f-9c39-c1a3d5c3a001");
+
+    public override Task MatchAsync(Zune.DB.Models.OneDriveItem song, CancellationToken ct)
+    {
+        song.MatchedAt = DateTime.UtcNow;
+        if (song.Title == "Money for Nothing")
+        {
+            song.MatchState = Zune.DB.Models.OneDriveMatch.Matched;
+            song.RecordingId = MoneyForNothing;
+            song.ArtistName = "Dire Straits";
+        }
+        else
+            song.MatchState = Zune.DB.Models.OneDriveMatch.NotFound;
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FederationFixture : IDisposable
@@ -100,12 +169,16 @@ public sealed class FederationFixture : IDisposable
             b.UseSetting("Federation:PublicBaseUrl", "https://accounts.test");
             b.UseSetting("Federation:KeysDirectory", "");
             b.UseSetting("Federation:AdminKey", AdminKey);
+            b.UseSetting("Federation:OneDriveIndexing", "off");
             b.UseSetting("Federation:Providers:spotify:ClientId", "spotify-client");
             b.UseSetting("Federation:Providers:spotify:ClientSecret", "spotify-secret");
             b.UseSetting("Federation:Providers:onedrive:ClientId", "onedrive-client");
             b.UseSetting("Federation:Providers:onedrive:ClientSecret", "onedrive-secret");
             b.ConfigureTestServices(s =>
-                s.AddHttpClient<OAuthClient>().ConfigurePrimaryHttpMessageHandler(() => Providers));
+            {
+                s.AddHttpClient<OAuthClient>().ConfigurePrimaryHttpMessageHandler(() => Providers);
+                s.AddSingleton<MusicBrainzMatcher, FakeMatcher>();
+            });
         });
         // Start the app before touching the Zune models: it registers the Guid serializer they need.
         _ = Factory.Server;
@@ -298,6 +371,67 @@ public class LinkedAccountsTests(FederationFixture fx) : IClassFixture<Federatio
         var response = await PostFormAsync(client, "/link/spotify/test", csrf);
         Assert.Equal("/?notice=tested&service=spotify", response.Headers.Location!.OriginalString);
         Assert.Contains("OK: 42 saved song(s).", await client.GetStringAsync("/"));
+    }
+
+    [Fact]
+    public async Task OneDrive_is_indexed_for_the_other_Zune_services()
+    {
+        var client = await SignedInClientAsync("indexuser");
+        string csrf = await CsrfAsync(client);
+        var start = await PostFormAsync(client, "/link/onedrive/start", csrf);
+        string state = QueryHelpers.ParseQuery(start.Headers.Location!.Query)["state"]!;
+        await client.GetAsync($"/link/onedrive/callback?code=x&state={Uri.EscapeDataString(state)}");
+        // Linking queues a scan.
+        Assert.True(fx.Factory.Services.GetRequiredService<OneDriveIndexService>().IsQueued("indexuser"));
+
+        async Task<OneDriveIndexer.ScanResult> ScanAsync()
+        {
+            using var scope = fx.Factory.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<OneDriveIndexer>().ScanAsync("indexuser");
+        }
+
+        int deltaCalls = fx.Providers.MusicDeltaCalls;
+        var first = await ScanAsync();
+        Assert.Null(first.Error);
+        Assert.Equal(4, first.Songs);
+        Assert.Equal(0, first.Photos);
+        Assert.Equal(1, first.Matched);
+
+        var store = fx.Factory.Services.GetRequiredService<OneDriveStore>();
+        var walk = await store.GetItemAsync("indexuser", "song-2");
+        Assert.Equal(("Dire Straits", "Brothers in Arms", "Walk of Life"), (walk!.Artist, walk.Album, walk.Title));
+        Assert.True((await store.GetItemAsync("indexuser", "locked"))!.Protected);
+        Assert.False((await store.GetItemAsync("indexuser", "plain"))!.Protected);
+        Assert.Null(await store.GetItemAsync("indexuser", "cover"));
+
+        // What catalog and commerce look up: by artist and title, and by MusicBrainz recording.
+        Guid memberId = walk.MemberId;
+        Assert.NotNull(await fx.Db.FindOneDriveSongAsync(memberId, "Dire Straits", "Walk of Life (Remastered)", null, TimeSpan.Zero));
+        Assert.Null(await fx.Db.FindOneDriveSongAsync(memberId, "Dire Straits", "Your Latest Trick", null, TimeSpan.Zero));
+        Assert.Equal("song-1", (await fx.Db.GetOneDriveSongByRecordingAsync(memberId, FakeMatcher.MoneyForNothing))!.ItemId);
+        Assert.Single(await fx.Db.ListMatchedOneDriveSongsAsync(memberId));
+
+        var api = fx.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.GetAsync("/api/users/indexuser/onedrive/items/song-1/download")).StatusCode);
+        api.DefaultRequestHeaders.Add("X-Zune-Admin-Key", FederationFixture.AdminKey);
+        var download = await api.GetFromJsonAsync<JsonElement>("/api/users/indexuser/onedrive/items/song-1/download");
+        Assert.Equal("https://download.test/song-1", download.GetProperty("url").GetString());
+        // DRM-protected songs aren't offered.
+        Assert.Equal(HttpStatusCode.NotFound, (await api.GetAsync("/api/users/indexuser/onedrive/items/locked/download")).StatusCode);
+
+        Assert.Contains("Indexed: 4 song(s), 1 identified on MusicBrainz, 1 DRM-protected (skipped); 0 picture(s); 0 video(s).",
+            await client.GetStringAsync("/"));
+
+        // The next scan only reads what changed since the last one.
+        var second = await ScanAsync();
+        Assert.Equal(3, second.Songs);
+        Assert.Equal(deltaCalls + 2, fx.Providers.MusicDeltaCalls);
+        Assert.Null(await store.GetItemAsync("indexuser", "song-2"));
+
+        // Unlinking forgets the index.
+        await PostFormAsync(client, "/link/onedrive/unlink", csrf);
+        Assert.Equal(0, await store.CountAsync("indexuser", Zune.DB.Models.OneDriveKind.Music));
+        Assert.Null(await fx.Db.FindOneDriveSongAsync(memberId, "Dire Straits", "Money for Nothing", null, TimeSpan.Zero));
     }
 
     [Fact]
