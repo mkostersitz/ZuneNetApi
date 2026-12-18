@@ -1,4 +1,4 @@
-﻿using Atom.Xml;
+using Atom.Xml;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json.Linq;
 using System;
@@ -75,6 +75,30 @@ namespace Zune.Net.Catalog.Controllers.Music
             return artist;
         }
 
+        /// <summary>
+        /// Internal address (service name "catalog") of an artist's list picture, registered
+        /// with image.catalog for artist tiles (see GenreController).
+        /// </summary>
+        public static string PictureUrl(string artistId, string name) =>
+            $"http://catalog:8080/music/artist/{artistId}/picture?name={Uri.EscapeDataString(name)}";
+
+        /// <summary>An artist's picture from Deezer, found by name; 404 when there is none.</summary>
+        [HttpGet, Route("{mbid}/picture")]
+        public async Task<IActionResult> Picture(Guid mbid, [FromQuery] string name)
+        {
+            string url = await Deezer.FindArtistPictureUrl(name);
+            if (url == null)
+                return NotFound();
+            try
+            {
+                return File(await url.GetBytesAsync(), "image/jpeg");
+            }
+            catch (FlurlHttpException)
+            {
+                return NotFound();
+            }
+        }
+
         [HttpGet, Route("{mbid}/tracks")]
         public async Task<ActionResult<Feed<Track>>> Tracks(Guid mbid,
             [FromQuery] int? chunkSize = null, [FromQuery(Name = "orderby")] string orderBy = null)
@@ -132,9 +156,9 @@ namespace Zune.Net.Catalog.Controllers.Music
             Feed<Album> feed = EmptyFeed<Album>(mbid, "albums");
             try
             {
-                feed.Entries = await MusicBrainz.GetArtistAlbumsByMBID(mbid, chunkSize)
-                    .Take(chunkSize ?? 20)
-                    .ToListAsync();
+                feed.Entries = (await MusicBrainz.GetArtistAlbumGroupsAsync(mbid))
+                    .Take(chunkSize ?? 100)
+                    .ToList();
             }
             catch (Exception ex) when (IsLookupFailure(ex))
             {
@@ -162,7 +186,7 @@ namespace Zune.Net.Catalog.Controllers.Music
                 "mostplayed" or
                 "playrank" => (a, b) => b.Popularity.CompareTo(a.Popularity),
                 "releasedate" or
-                _ => (a, b) => b.ReleaseDate.Year.CompareTo(a.ReleaseDate.Year)
+                _ => (a, b) => b.ReleaseDate.CompareTo(a.ReleaseDate)
             };
 
             feed.Entries.Sort(sortComparer);

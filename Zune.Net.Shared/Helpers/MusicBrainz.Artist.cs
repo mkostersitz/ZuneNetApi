@@ -1,10 +1,11 @@
-﻿using Atom.Xml;
+using Atom.Xml;
 using MetaBrainz.MusicBrainz;
 using MetaBrainz.MusicBrainz.Interfaces.Entities;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Zune.Xml.Catalog;
 
 namespace Zune.Net.Helpers
@@ -65,6 +66,61 @@ namespace Zune.Net.Helpers
 
             await foreach (var release in results.AsAsyncEnumerable())
                 yield return MBReleaseToAlbum(release);
+        }
+
+        /// <summary>
+        /// An artist's albums and EPs, one per release group (MusicBrainz lists every
+        /// edition and reissue as its own release, so the first page of releases was 20
+        /// copies of the oldest records). Picks the edition with front cover art, then the
+        /// earliest, and dates the album by its group's first release.
+        /// </summary>
+        public static async Task<List<Album>> GetArtistAlbumGroupsAsync(Guid mbid, int maxReleases = 500)
+        {
+            var groups = new Dictionary<Guid, IRelease>();
+            var order = new List<Guid>();
+            var results = _query.BrowseAllArtistReleases(mbid, pageSize: 100,
+                inc: Include.ArtistCredits | Include.ReleaseGroups,
+                type: ReleaseType.Album | ReleaseType.EP, status: ReleaseStatus.Official);
+            int seen = 0;
+            await foreach (var release in results.AsAsyncEnumerable())
+            {
+                if (++seen > maxReleases)
+                    break;
+                // Only the artist's own records, not ones they appear on.
+                if (release.ArtistCredit is not { Count: > 0 } || release.ArtistCredit[0].Artist?.Id != mbid)
+                    continue;
+                var key = release.ReleaseGroup?.Id ?? release.Id;
+                if (!groups.TryGetValue(key, out var current))
+                {
+                    groups[key] = release;
+                    order.Add(key);
+                }
+                else if (IsBetterEdition(release, current))
+                {
+                    groups[key] = release;
+                }
+            }
+
+            return order.Select(key =>
+            {
+                var release = groups[key];
+                var album = MBReleaseToAlbum(release);
+                var first = release.ReleaseGroup?.FirstReleaseDate?.NearestDate;
+                if (first is { } date && date != default)
+                    album.ReleaseDate = date;
+                return album;
+            }).ToList();
+        }
+
+        private static bool IsBetterEdition(IRelease candidate, IRelease current)
+        {
+            bool candidateArt = candidate.CoverArtArchive?.Front == true;
+            bool currentArt = current.CoverArtArchive?.Front == true;
+            if (candidateArt != currentArt)
+                return candidateArt;
+            var a = candidate.Date?.NearestDate ?? DateTime.MaxValue;
+            var b = current.Date?.NearestDate ?? DateTime.MaxValue;
+            return a < b;
         }
 
         public static Artist MBArtistToArtist(IArtist mb_artist, DateTime? updated = null)

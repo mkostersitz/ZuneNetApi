@@ -1,4 +1,4 @@
-﻿using Atom.Xml;
+using Atom.Xml;
 using MetaBrainz.MusicBrainz.Interfaces.Entities;
 using MetaBrainz.MusicBrainz.Interfaces.Searches;
 using System;
@@ -99,6 +99,9 @@ namespace Zune.Net.Helpers
             return feed;
         }
 
+        /// <summary>How many artists a genre's artist list holds (MusicBrainz returns at most 100 a search).</summary>
+        public const int GenreArtistCount = 100;
+
         public static Feed<Artist> GetGenreArtistsByMBID(Guid mbid, string requestPath)
         {
             var mb_genre = _query.LookupGenre(mbid);
@@ -109,7 +112,7 @@ namespace Zune.Net.Helpers
                 Title = mb_genre.Name,
                 Links = { new(requestPath) },
                 Updated = updated,
-                Entries = ((IEnumerable<ISearchResult<IArtist>>)_query.FindAllArtists($"tag:\"{mb_genre.Name}\""))
+                Entries = _query.FindArtists($"tag:\"{mb_genre.Name}\"", GenreArtistCount).Results
                                 .Select(mb_artist => MBArtistToArtist(mb_artist.Item, updated: updated)).ToList()
             };
 
@@ -129,18 +132,29 @@ namespace Zune.Net.Helpers
                 Entries = new()
             };
 
-            // Get artists from subgenres
-            int maxNumArtists = 150;
+            // Get artists from subgenres: one MusicBrainz search (up to 100 artists) per
+            // subgenre until the list is full. Paging through every result took ten seconds
+            // and more, since MusicBrainz allows one request a second.
             var mb_genres = genre.Value.Values.GetEnumerator();
-            while (feed.Entries.Count < maxNumArtists && mb_genres.MoveNext())
+            var seen = new HashSet<Guid>();
+            while (feed.Entries.Count < GenreArtistCount && mb_genres.MoveNext())
             {
-                var results = _query.FindAllArtists($"tag:\"{mb_genres.Current}\"").GetEnumerator();
-
-                // Add results to feed
-                while (feed.Entries.Count < maxNumArtists && results.MoveNext())
+                IEnumerable<ISearchResult<IArtist>> results;
+                try
                 {
-                    var mb_artist = results.Current.Item;
-                    feed.Entries.Add(MBArtistToArtist(mb_artist, updated: updated));
+                    results = _query.FindArtists($"tag:\"{mb_genres.Current}\"", GenreArtistCount).Results;
+                }
+                catch (System.Net.Http.HttpRequestException) when (feed.Entries.Count >= 25)
+                {
+                    // MusicBrainz is busy: a shorter list beats an error page.
+                    break;
+                }
+                foreach (var result in results)
+                {
+                    if (feed.Entries.Count >= GenreArtistCount)
+                        break;
+                    if (seen.Add(result.Item.Id))
+                        feed.Entries.Add(MBArtistToArtist(result.Item, updated: updated));
                 }
             }
 
